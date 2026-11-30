@@ -1727,6 +1727,36 @@ fn move_videos_to_trash(
     Ok(deleted_paths)
 }
 
+#[tauri::command]
+fn download_and_install_update(download_url: String) -> Result<(), String> {
+    let temp_dir = std::env::temp_dir();
+    let installer_path = temp_dir.join("lms_explorer_setup.exe");
+
+    // Usa o curl.exe nativo do Windows para baixar o instalador
+    let status = std::process::Command::new("curl.exe")
+        .args([
+            "-f",
+            "-L",
+            "-o",
+            installer_path.to_str().ok_or("Caminho temporário inválido")?,
+            &download_url,
+        ])
+        .status()
+        .map_err(|e| format!("Falha ao iniciar download via curl: {}", e))?;
+
+    if !status.success() {
+        return Err(format!("O download falhou com status {:?}", status.code()));
+    }
+
+    // Executa o instalador baixado
+    std::process::Command::new(&installer_path)
+        .spawn()
+        .map_err(|e| format!("Falha ao iniciar instalador: {}", e))?;
+
+    // Encerra a aplicação para liberar os binários para atualização
+    std::process::exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1768,7 +1798,8 @@ pub fn run() {
             open_in_explorer,
             find_project_duplicates,
             move_or_copy_videos,
-            move_videos_to_trash
+            move_videos_to_trash,
+            download_and_install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

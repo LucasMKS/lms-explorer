@@ -280,6 +280,8 @@ let hoverScrubbingEnabled: boolean = localStorage.getItem("lms_hover_scrub") !==
 let preferredPlayer: string = localStorage.getItem("lms_preferred_player") || "vlc";
 let playerSingleInstance: boolean = localStorage.getItem("lms_player_single_instance") !== "false";
 let concurrencySetting: number = parseInt(localStorage.getItem("lms_concurrency") || "3", 10);
+let randomWeightEnabled: boolean = localStorage.getItem("lms_random_weight_enabled") === "true";
+let randomWeightPercent: number = parseInt(localStorage.getItem("lms_random_weight_percent") || "70", 10);
 
 // Estado dos Menus e Modais
 let contextTargetVideo: VideoItem | null = null;
@@ -469,6 +471,7 @@ const batchTagsModalTitle = document.getElementById("batch-tags-modal-title") as
 const batchTagsModalDesc = document.getElementById("batch-tags-modal-desc") as HTMLElement;
 const batchNewTagInputGroup = document.getElementById("batch-new-tag-input-group") as HTMLDivElement;
 const batchTagInput = document.getElementById("batch-tag-input") as HTMLInputElement;
+const btnBatchAddInputTag = document.getElementById("btn-batch-add-input-tag") as HTMLButtonElement | null;
 const batchModalTagsList = document.getElementById("batch-modal-tags-list") as HTMLDivElement;
 const btnSubmitBatchTags = document.getElementById("btn-submit-batch-tags") as HTMLButtonElement;
 
@@ -509,6 +512,10 @@ const subviewSettingHoverScrub = document.getElementById("subview-setting-hover-
 const subviewSettingPlayer = document.getElementById("subview-setting-player") as HTMLSelectElement;
 const subviewSettingPlayerSingleInstance = document.getElementById("subview-setting-player-single-instance") as HTMLInputElement | null;
 const subviewSettingConcurrency = document.getElementById("subview-setting-concurrency") as HTMLSelectElement;
+const subviewSettingRandomWeightEnabled = document.getElementById("subview-setting-random-weight-enabled") as HTMLInputElement | null;
+const subviewSettingRandomWeightSlider = document.getElementById("subview-setting-random-weight-slider") as HTMLInputElement | null;
+const subviewRandomWeightBadge = document.getElementById("subview-random-weight-badge") as HTMLElement | null;
+const subviewRandomWeightSliderContainer = document.getElementById("subview-random-weight-slider-container") as HTMLElement | null;
 const subviewBtnClearCache = document.getElementById("subview-btn-clear-cache") as HTMLButtonElement;
 const menubarBtnAbout = document.getElementById("menubar-btn-about") as HTMLButtonElement;
 
@@ -543,6 +550,31 @@ const statusbarProjectLabel = document.getElementById("statusbar-project-label")
 const statusbarSyncLabel = document.getElementById("statusbar-sync-label") as HTMLElement | null;
 const statusbarItemsSummary = document.getElementById("statusbar-items-summary") as HTMLElement | null;
 const statusbarStorageSummary = document.getElementById("statusbar-storage-summary") as HTMLElement | null;
+
+// Elementos da Busca de Tags na Barra Lateral
+const sidebarTagSearchInput = document.getElementById("sidebar-tag-search-input") as HTMLInputElement | null;
+const sidebarTagSearchClear = document.getElementById("sidebar-tag-search-clear") as HTMLButtonElement | null;
+let sidebarTagSearchQuery = "";
+
+// Elementos de Atualização do Aplicativo (In-App Updater)
+const APP_VERSION = "0.2.0";
+let updateDownloadUrl: string | null = null;
+let updateReleaseHtmlUrl: string | null = null;
+const updateModal = document.getElementById("update-modal") as HTMLDivElement | null;
+const btnCloseUpdateModal = document.getElementById("btn-close-update-modal") as HTMLButtonElement | null;
+const updateModalTitle = document.getElementById("update-modal-title") as HTMLElement | null;
+const updateModalVersionTag = document.getElementById("update-modal-version-tag") as HTMLElement | null;
+const updateModalDesc = document.getElementById("update-modal-desc") as HTMLElement | null;
+const updateModalNotesBox = document.getElementById("update-modal-notes-box") as HTMLElement | null;
+const updateModalProgressWrap = document.getElementById("update-modal-progress-wrap") as HTMLElement | null;
+const updateProgressStatus = document.getElementById("update-progress-status") as HTMLElement | null;
+const btnUpdateNow = document.getElementById("btn-update-now") as HTMLButtonElement | null;
+const btnUpdateLater = document.getElementById("btn-update-later") as HTMLButtonElement | null;
+const btnUpdateGithub = document.getElementById("btn-update-github") as HTMLButtonElement | null;
+const statusbarUpdateBadge = document.getElementById("statusbar-update-badge") as HTMLElement | null;
+const btnCheckUpdatesSettings = document.getElementById("btn-check-updates-settings") as HTMLButtonElement | null;
+const menuActCheckUpdates = document.getElementById("menu-act-check-updates") as HTMLElement | null;
+const settingsAppVersionLabel = document.getElementById("settings-app-version-label") as HTMLElement | null;
 
 // ============================================================
 // CARREGAMENTO DE PROJETOS & PASTAS
@@ -1078,6 +1110,21 @@ function renderSubviewSources() {
   }
 }
 
+function updateRandomWeightBadge(val: number) {
+  if (!subviewRandomWeightBadge) return;
+  const morePercent = val;
+  const lessPercent = 100 - val;
+  if (val === 50) {
+    subviewRandomWeightBadge.textContent = "50% Mais Vistos • 50% Menos Vistos (Equilibrado)";
+  } else if (val === 100) {
+    subviewRandomWeightBadge.textContent = "100% Apenas Mais Vistos";
+  } else if (val === 0) {
+    subviewRandomWeightBadge.textContent = "100% Apenas Menos Vistos";
+  } else {
+    subviewRandomWeightBadge.textContent = `${morePercent}% Mais Vistos • ${lessPercent}% Menos Vistos`;
+  }
+}
+
 function renderSubviewSettings() {
   subviewSettingHoverScrub.checked = hoverScrubbingEnabled;
   subviewSettingPlayer.value = preferredPlayer;
@@ -1085,6 +1132,20 @@ function renderSubviewSettings() {
     subviewSettingPlayerSingleInstance.checked = playerSingleInstance;
   }
   subviewSettingConcurrency.value = concurrencySetting.toString();
+
+  if (subviewSettingRandomWeightEnabled) {
+    subviewSettingRandomWeightEnabled.checked = randomWeightEnabled;
+  }
+  if (subviewSettingRandomWeightSlider) {
+    subviewSettingRandomWeightSlider.value = randomWeightPercent.toString();
+  }
+  updateRandomWeightBadge(randomWeightPercent);
+  if (subviewRandomWeightSliderContainer) {
+    subviewRandomWeightSliderContainer.classList.toggle("hidden", !randomWeightEnabled);
+  }
+  if (settingsAppVersionLabel) {
+    settingsAppVersionLabel.textContent = `v${APP_VERSION} • Verifique e instale atualizações oficiais do GitHub diretamente pelo aplicativo.`;
+  }
 }
 
 async function renderSubviewStats() {
@@ -1651,7 +1712,7 @@ function getSortedAndFilteredVideos(): VideoItem[] {
   const normalizedQuery = normalizeSearchText(searchQuery);
   const searchTerms = normalizedQuery ? normalizedQuery.split(/\s+/).filter(Boolean) : [];
 
-  let list = allVideos.filter((video) => {
+  const baseMatches = allVideos.filter((video) => {
     if (searchTerms.length > 0) {
       const normalizedName = normalizeSearchText(video.name);
       for (const term of searchTerms) {
@@ -1667,12 +1728,6 @@ function getSortedAndFilteredVideos(): VideoItem[] {
 
     if (filterOnlyUntagged && video.tags.length > 0) {
       return false;
-    }
-
-    if (selectedFilterTags.size > 0) {
-      for (const tag of selectedFilterTags) {
-        if (!video.tags.includes(tag)) return false;
-      }
     }
 
     if (excludedFilterTags.size > 0) {
@@ -1695,6 +1750,36 @@ function getSortedAndFilteredVideos(): VideoItem[] {
 
     return true;
   });
+
+  // Se houver tags selecionadas:
+  // Algoritmo de Coincidência Máxima (Maximal Sub-combinations matching):
+  // 1. Tenta correspondência com todas as tags selecionadas juntas (AND).
+  // 2. Se nenhuma tiver todas, busca vídeos com o maior número possível de tags compartilhadas (ex: A+C e B+C).
+  // 3. Se nenhuma tag tiver pares compartilhados, busca individualmente (A ou B ou C).
+  let list: VideoItem[];
+  if (selectedFilterTags.size === 0) {
+    list = baseMatches;
+  } else {
+    const videoMatchCounts = new Map<string, number>();
+    let maxMatch = 0;
+
+    for (const v of baseMatches) {
+      let count = 0;
+      for (const t of v.tags) {
+        if (selectedFilterTags.has(t)) count++;
+      }
+      videoMatchCounts.set(v.id, count);
+      if (count > maxMatch) {
+        maxMatch = count;
+      }
+    }
+
+    if (maxMatch === 0) {
+      list = [];
+    } else {
+      list = baseMatches.filter((v) => (videoMatchCounts.get(v.id) || 0) === maxMatch);
+    }
+  }
 
   list.sort((a, b) => {
     switch (currentSortMode) {
@@ -2237,13 +2322,20 @@ function createVideoTable(videos: VideoItem[], currentFiltered: VideoItem[]): HT
 // ============================================================
 // RENDERIZAÇÃO DO GRID & TABELA COM AGRUPAMENTO DINÂMICO
 // ============================================================
-function renderGrid() {
+function renderGrid(preserveScroll = true) {
+  const prevScrollTop = (preserveScroll && mainScrollViewport) ? mainScrollViewport.scrollTop : 0;
+  const prevHeight = videoGrid.offsetHeight;
+  if (preserveScroll && prevHeight > 0) {
+    videoGrid.style.minHeight = `${prevHeight}px`;
+  }
+
   const filtered = getSortedAndFilteredVideos();
   videoGrid.innerHTML = "";
 
   if (filtered.length === 0) {
     noResults.classList.remove("hidden");
     updateUIIndicators(0);
+    videoGrid.style.minHeight = "";
     return;
   }
   noResults.classList.add("hidden");
@@ -2318,7 +2410,101 @@ function renderGrid() {
     }
   }
 
+  if (preserveScroll && mainScrollViewport && prevScrollTop > 0) {
+    mainScrollViewport.scrollTop = prevScrollTop;
+  }
+
+  requestAnimationFrame(() => {
+    videoGrid.style.minHeight = "";
+    if (preserveScroll && mainScrollViewport && prevScrollTop > 0) {
+      mainScrollViewport.scrollTop = prevScrollTop;
+    }
+  });
+
   updateUIIndicators(filtered.length);
+}
+
+function updateVideoFavoriteInDom(video: VideoItem) {
+  // Atualiza botões de estrela no modo grid
+  const cards = videoGrid.querySelectorAll<HTMLElement>(`.notion-card[data-id="${video.id}"]`);
+  cards.forEach((card) => {
+    const starBtn = card.querySelector<HTMLElement>(".card-star-btn");
+    if (starBtn) {
+      starBtn.className = `card-star-btn ${video.is_favorite ? "starred" : ""}`;
+      starBtn.title = video.is_favorite ? "Remover dos favoritos" : "Favoritar vídeo";
+      starBtn.innerHTML = video.is_favorite
+        ? `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+        : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+    }
+  });
+
+  // Atualiza botões de estrela no modo tabela
+  const rows = videoGrid.querySelectorAll<HTMLElement>(`.notion-table-row[data-id="${video.id}"]`);
+  rows.forEach((row) => {
+    const starBtn = row.querySelector<HTMLElement>(".table-star-btn");
+    if (starBtn) {
+      starBtn.className = `table-star-btn ${video.is_favorite ? "starred" : ""}`;
+      starBtn.title = video.is_favorite ? "Remover dos favoritos" : "Favoritar vídeo";
+      starBtn.innerHTML = video.is_favorite
+        ? `<svg viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+        : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`;
+    }
+  });
+}
+
+function updateVideoTagsInDom(video: VideoItem) {
+  // Atualiza tags no modo grid
+  const cards = videoGrid.querySelectorAll<HTMLElement>(`.notion-card[data-id="${video.id}"]`);
+  cards.forEach((card) => {
+    const tagsGroup = card.querySelector<HTMLElement>(".card-tags-group");
+    if (tagsGroup) {
+      tagsGroup.innerHTML = "";
+      video.tags.slice(0, 3).forEach((tag) => {
+        const isTagActive = selectedFilterTags.has(tag);
+        const pill = document.createElement("span");
+        pill.className = `card-tag-pill ${getTagColorClass(tag)} ${isTagActive ? "active" : ""}`;
+        pill.textContent = tag;
+        pill.title = isTagActive ? `Tag #${tag} filtrada (clique para desmarcar)` : `Filtrar pela tag #${tag}`;
+        pill.onclick = (e) => {
+          e.stopPropagation();
+          toggleFilterTag(tag);
+        };
+        tagsGroup.appendChild(pill);
+      });
+      if (video.tags.length > 3) {
+        const more = document.createElement("span");
+        more.className = "card-tag-pill tag-color-gray";
+        more.textContent = `+${video.tags.length - 3}`;
+        more.title = "Gerenciar tags do vídeo";
+        more.onclick = (e) => {
+          e.stopPropagation();
+          openTagsModal(video);
+        };
+        tagsGroup.appendChild(more);
+      }
+    }
+  });
+
+  // Atualiza tags no modo tabela
+  const rows = videoGrid.querySelectorAll<HTMLElement>(`.notion-table-row[data-id="${video.id}"]`);
+  rows.forEach((row) => {
+    const tagsCell = row.querySelector<HTMLElement>(".table-tags-group");
+    if (tagsCell) {
+      tagsCell.innerHTML = "";
+      video.tags.slice(0, 2).forEach((tag) => {
+        const pill = document.createElement("span");
+        pill.className = `card-tag-pill ${getTagColorClass(tag)}`;
+        pill.textContent = tag;
+        tagsCell.appendChild(pill);
+      });
+      if (video.tags.length > 2) {
+        const more = document.createElement("span");
+        more.className = "card-tag-pill tag-color-gray";
+        more.textContent = `+${video.tags.length - 2}`;
+        tagsCell.appendChild(more);
+      }
+    }
+  });
 }
 
 function updatePlayBadgesInDom(video: VideoItem) {
@@ -2382,7 +2568,12 @@ async function toggleFavorite(video: VideoItem) {
       videoPath: video.path,
     });
     video.is_favorite = isFav;
-    renderGrid();
+    if (filterOnlyFavorites) {
+      renderGrid(true);
+    } else {
+      updateVideoFavoriteInDom(video);
+    }
+    updateRandomButtonTooltip();
   } catch (err) {
     console.error("Erro ao favoritar:", err);
   }
@@ -2526,46 +2717,62 @@ function openBatchTagsModal(mode: "add" | "remove") {
 
   batchNewTagInputGroup.classList.toggle("hidden", mode === "remove");
   batchTagInput.value = "";
+  batchSelectedModalTags.clear();
   renderBatchModalTagsList();
   batchTagsModal.classList.remove("hidden");
+  setTimeout(() => batchTagInput?.focus(), 60);
 }
 
 let batchSelectedModalTags: Set<string> = new Set();
 
 function renderBatchModalTagsList() {
   batchModalTagsList.innerHTML = "";
-  batchSelectedModalTags.clear();
 
-  if (availableProjectTags.length === 0) {
-    batchModalTagsList.innerHTML = `<span style="font-size:0.75rem; color:var(--nt-text-muted);">Nenhuma tag criada no projeto ainda.</span>`;
+  // Combina tags existentes no projeto com quaisquer tags recém adicionadas na seleção
+  const combinedTags = Array.from(new Set([...availableProjectTags, ...Array.from(batchSelectedModalTags)]));
+
+  if (combinedTags.length === 0) {
+    batchModalTagsList.innerHTML = `<span style="font-size:0.75rem; color:var(--nt-text-muted);">Nenhuma tag criada no projeto ainda. Digite uma tag acima para começar.</span>`;
     return;
   }
 
-  for (const tag of availableProjectTags) {
+  for (const tag of combinedTags) {
+    const isSelected = batchSelectedModalTags.has(tag);
     const chip = document.createElement("div");
-    chip.className = `selectable-tag-pill ${getTagColorClass(tag)}`;
-    chip.textContent = tag;
+    chip.className = `selectable-tag-pill ${getTagColorClass(tag)} ${isSelected ? "selected" : ""}`;
+    chip.innerHTML = `
+      <span style="font-size: 0.85rem; line-height: 1;">${isSelected ? "✓" : "#"}</span>
+      <span>${escapeHtml(tag)}</span>
+    `;
     chip.onclick = () => {
       if (batchSelectedModalTags.has(tag)) {
         batchSelectedModalTags.delete(tag);
-        chip.classList.remove("selected");
       } else {
         batchSelectedModalTags.add(tag);
-        chip.classList.add("selected");
       }
+      renderBatchModalTagsList();
     };
     batchModalTagsList.appendChild(chip);
   }
 }
 
+function handleAddBatchInputTag() {
+  const val = batchTagInput.value.trim().toLowerCase().replace(/^[#\s]+/, "").replace(/\s+/g, "-");
+  if (!val) return;
+  batchSelectedModalTags.add(val);
+  batchTagInput.value = "";
+  renderBatchModalTagsList();
+}
+
 async function submitBatchTags() {
   if (!currentProjectId || selectedVideoIds.size === 0) return;
 
-  let tagsToApply = Array.from(batchSelectedModalTags);
-  const inputVal = batchTagInput.value.trim().toLowerCase().replace(/\s+/g, "-");
-  if (inputVal && batchTagMode === "add" && !tagsToApply.includes(inputVal)) {
-    tagsToApply.push(inputVal);
+  const inputVal = batchTagInput.value.trim().toLowerCase().replace(/^[#\s]+/, "").replace(/\s+/g, "-");
+  if (inputVal && batchTagMode === "add") {
+    batchSelectedModalTags.add(inputVal);
   }
+
+  let tagsToApply = Array.from(batchSelectedModalTags);
 
   if (tagsToApply.length === 0) {
     await showAlertDialog("Selecione ou digite ao menos uma tag para aplicar aos vídeos selecionados.", "Atenção");
@@ -2608,9 +2815,11 @@ async function submitBatchTags() {
     }
 
     batchTagsModal.classList.add("hidden");
+    batchTagInput.value = "";
+    batchSelectedModalTags.clear();
     clearBatchSelection();
     renderTagFilters();
-    renderGrid();
+    renderGrid(true);
   } catch (err) {
     await showAlertDialog(`Erro ao processar tags em lote: ${err}`, "Erro ao Processar Tags");
   }
@@ -2987,6 +3196,14 @@ function renderContextTagsSubmenu(video: VideoItem) {
   if (!ctxTagsSubmenuList) return;
   ctxTagsSubmenuList.innerHTML = "";
 
+  const isMulti = selectedVideoIds.size > 1 && selectedVideoIds.has(video.id);
+  const selectedVids = isMulti ? allVideos.filter((v) => selectedVideoIds.has(v.id)) : [video];
+
+  const header = document.querySelector("#ctx-tags-submenu .context-submenu-header");
+  if (header) {
+    header.textContent = isMulti ? `SELECIONAR TAGS (${selectedVids.length} VÍDEOS)` : "SELECIONAR TAGS";
+  }
+
   if (availableProjectTags.length === 0) {
     const empty = document.createElement("div");
     empty.className = "context-submenu-empty";
@@ -2996,26 +3213,76 @@ function renderContextTagsSubmenu(video: VideoItem) {
   }
 
   for (const tag of availableProjectTags) {
-    const isChecked = video.tags.includes(tag);
+    const countWithTag = selectedVids.filter((v) => v.tags.includes(tag)).length;
+    const isAllChecked = countWithTag === selectedVids.length;
+    const isPartial = countWithTag > 0 && !isAllChecked;
+
     const row = document.createElement("div");
-    row.className = `context-submenu-tag-row ${isChecked ? "active" : ""}`;
-    row.title = isChecked ? `Desmarcar #${tag}` : `Marcar #${tag}`;
+    row.className = `context-submenu-tag-row ${isAllChecked ? "active" : ""}`;
+    row.title = isAllChecked
+      ? (isMulti ? `Remover #${tag} de todos os ${selectedVids.length} vídeos selecionados` : `Desmarcar #${tag}`)
+      : (isMulti ? `Adicionar #${tag} a todos os ${selectedVids.length} vídeos selecionados` : `Marcar #${tag}`);
 
     row.innerHTML = `
-      <span class="ctx-tag-checkbox">
+      <span class="ctx-tag-checkbox ${isPartial ? "indeterminate" : ""}">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-          <polyline points="20 6 9 17 4 12" />
+          ${isPartial ? '<line x1="5" y1="12" x2="19" y2="12" />' : '<polyline points="20 6 9 17 4 12" />'}
         </svg>
       </span>
       <span class="ctx-tag-label-pill">#${escapeHtml(tag)}</span>
+      ${isMulti ? `<span style="margin-left:auto; font-size:0.7rem; color:var(--text-muted);">${countWithTag}/${selectedVids.length}</span>` : ""}
     `;
 
     row.addEventListener("click", async (e) => {
       e.stopPropagation();
-      await toggleVideoTagDirectly(video, tag);
+      if (isMulti) {
+        await toggleBatchVideoTagDirectly(selectedVids, tag, isAllChecked);
+      } else {
+        await toggleVideoTagDirectly(video, tag);
+      }
     });
 
     ctxTagsSubmenuList.appendChild(row);
+  }
+}
+
+async function toggleBatchVideoTagDirectly(videos: VideoItem[], tag: string, remove: boolean) {
+  if (!currentProjectId || videos.length === 0) return;
+  const paths = videos.map((v) => v.path);
+
+  try {
+    if (remove) {
+      await invoke("batch_remove_tags", {
+        projectId: currentProjectId,
+        videoPaths: paths,
+        tagsToRemove: [tag],
+      });
+      videos.forEach((v) => {
+        v.tags = v.tags.filter((t) => t !== tag);
+      });
+    } else {
+      await invoke("batch_add_tags", {
+        projectId: currentProjectId,
+        videoPaths: paths,
+        tagsToAdd: [tag],
+      });
+      if (!availableProjectTags.includes(tag)) availableProjectTags.push(tag);
+      videos.forEach((v) => {
+        if (!v.tags.includes(tag)) v.tags.push(tag);
+      });
+    }
+
+    if (contextTargetVideo) renderContextTagsSubmenu(contextTargetVideo);
+    const hasActiveTagFilters = selectedFilterTags.size > 0 || excludedFilterTags.size > 0 || filterOnlyUntagged;
+    if (hasActiveTagFilters) {
+      renderGrid(true);
+    } else {
+      videos.forEach((v) => updateVideoTagsInDom(v));
+    }
+    renderTagFilters();
+    updateUIIndicators(allVideos.length);
+  } catch (err) {
+    console.error("Erro ao aplicar tag em lote pelo menu de contexto:", err);
   }
 }
 
@@ -3037,7 +3304,12 @@ async function toggleVideoTagDirectly(video: VideoItem, tag: string) {
     });
 
     renderContextTagsSubmenu(video);
-    renderGrid();
+    const hasActiveTagFilters = selectedFilterTags.size > 0 || excludedFilterTags.size > 0 || filterOnlyUntagged;
+    if (hasActiveTagFilters) {
+      renderGrid(true);
+    } else {
+      updateVideoTagsInDom(video);
+    }
     renderTagFilters();
     updateUIIndicators(allVideos.length);
   } catch (err) {
@@ -3046,26 +3318,46 @@ async function toggleVideoTagDirectly(video: VideoItem, tag: string) {
 }
 
 async function createAndApplyTagDirectly(video: VideoItem, rawTag: string) {
-  const cleanTag = rawTag.trim().toLowerCase().replace(/^[#\s]+/, "");
+  const cleanTag = rawTag.trim().toLowerCase().replace(/^[#\s]+/, "").replace(/\s+/g, "-");
   if (!cleanTag || !currentProjectId) return;
+
+  const isMulti = selectedVideoIds.size > 1 && selectedVideoIds.has(video.id);
+  const targetVideos = isMulti ? allVideos.filter((v) => selectedVideoIds.has(v.id)) : [video];
+  const paths = targetVideos.map((v) => v.path);
 
   if (!availableProjectTags.includes(cleanTag)) {
     availableProjectTags.push(cleanTag);
   }
-  if (!video.tags.includes(cleanTag)) {
-    video.tags.push(cleanTag);
-  }
 
   try {
-    await invoke("set_video_tags", {
-      projectId: currentProjectId,
-      videoPath: video.path,
-      tags: video.tags,
-    });
+    if (isMulti) {
+      await invoke("batch_add_tags", {
+        projectId: currentProjectId,
+        videoPaths: paths,
+        tagsToAdd: [cleanTag],
+      });
+      targetVideos.forEach((v) => {
+        if (!v.tags.includes(cleanTag)) v.tags.push(cleanTag);
+      });
+    } else {
+      if (!video.tags.includes(cleanTag)) {
+        video.tags.push(cleanTag);
+      }
+      await invoke("set_video_tags", {
+        projectId: currentProjectId,
+        videoPath: video.path,
+        tags: video.tags,
+      });
+    }
 
     if (ctxQuickTagInput) ctxQuickTagInput.value = "";
     renderContextTagsSubmenu(video);
-    renderGrid();
+    const hasActiveTagFilters = selectedFilterTags.size > 0 || excludedFilterTags.size > 0 || filterOnlyUntagged;
+    if (hasActiveTagFilters) {
+      renderGrid(true);
+    } else {
+      targetVideos.forEach((v) => updateVideoTagsInDom(v));
+    }
     renderTagFilters();
     updateUIIndicators(allVideos.length);
   } catch (err) {
@@ -3498,11 +3790,55 @@ function updateRandomButtonTooltip() {
   if (visible.length === 0) {
     btnExecuteRandomDirect.title = "Nenhum vídeo visível com os filtros atuais da tela (Ctrl+R)";
   } else {
-    btnExecuteRandomDirect.title = `Sortear vídeo aleatório (${remaining}/${visible.length} restantes nesta rodada sem repetição) [Ctrl+R] • Botão direito para zerar rodada`;
+    const weightInfo = randomWeightEnabled
+      ? ` • Ponderado: ${randomWeightPercent}% mais vistos`
+      : "";
+    btnExecuteRandomDirect.title = `Sortear vídeo aleatório (${remaining}/${visible.length} restantes nesta rodada sem repetição)${weightInfo} [Ctrl+R] • Botão direito para zerar rodada`;
   }
 }
 
 
+
+function scrollVideoIntoCenterView(cardEl: HTMLElement, smooth = true) {
+  if (!mainScrollViewport) return;
+
+  // Se o elemento estiver dentro de um grupo recolhido, expande o grupo primeiro
+  const collapsedGroup = cardEl.closest(".video-group-section.collapsed") as HTMLElement | null;
+  if (collapsedGroup && collapsedGroup.dataset.groupId) {
+    collapsedGroupIds.delete(collapsedGroup.dataset.groupId);
+    collapsedGroup.classList.remove("collapsed");
+  }
+
+  // Calcula a posição central exata do card em relação ao viewport visível da janela
+  const viewportRect = mainScrollViewport.getBoundingClientRect();
+  const cardRect = cardEl.getBoundingClientRect();
+  const cardCenter = cardRect.top + cardRect.height / 2;
+  const viewportCenter = viewportRect.top + viewportRect.height / 2;
+  const delta = cardCenter - viewportCenter;
+
+  const targetScroll = mainScrollViewport.scrollTop + delta;
+  const maxScroll = Math.max(0, mainScrollViewport.scrollHeight - mainScrollViewport.clientHeight);
+  mainScrollViewport.scrollTo({
+    top: Math.max(0, Math.min(targetScroll, maxScroll)),
+    behavior: smooth ? "smooth" : "auto",
+  });
+
+  // Ajuste fino após transição/renderização caso imagens tenham se acomodado
+  setTimeout(() => {
+    if (!mainScrollViewport) return;
+    const vr = mainScrollViewport.getBoundingClientRect();
+    const cr = cardEl.getBoundingClientRect();
+    const subDelta = (cr.top + cr.height / 2) - (vr.top + vr.height / 2);
+    if (Math.abs(subDelta) > 4) {
+      const fineTarget = mainScrollViewport.scrollTop + subDelta;
+      const fineMax = Math.max(0, mainScrollViewport.scrollHeight - mainScrollViewport.clientHeight);
+      mainScrollViewport.scrollTo({
+        top: Math.max(0, Math.min(fineTarget, fineMax)),
+        behavior: "smooth",
+      });
+    }
+  }, 350);
+}
 
 function executeRandomPlay() {
   if (allVideos.length === 0) {
@@ -3530,8 +3866,35 @@ function executeRandomPlay() {
     unplayed = eligible;
   }
 
-  const randomIndex = Math.floor(Math.random() * unplayed.length);
-  const pickedVideo = unplayed[randomIndex];
+  let pickedVideo: VideoItem;
+
+  if (randomWeightEnabled && unplayed.length > 1) {
+    // Ordena unplayed por contagem de reproduções decrescente (mais vistos primeiro)
+    const sorted = [...unplayed].sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
+    const maxPlays = sorted[0].play_count || 0;
+    const minPlays = sorted[sorted.length - 1].play_count || 0;
+
+    if (maxPlays === minPlays) {
+      const randomIndex = Math.floor(Math.random() * unplayed.length);
+      pickedVideo = unplayed[randomIndex];
+    } else {
+      const mid = Math.ceil(sorted.length / 2);
+      const moreViewed = sorted.slice(0, mid);
+      const lessViewed = sorted.slice(mid);
+
+      const roll = Math.random() * 100;
+      if (roll < randomWeightPercent) {
+        const pool = moreViewed.length > 0 ? moreViewed : lessViewed;
+        pickedVideo = pool[Math.floor(Math.random() * pool.length)];
+      } else {
+        const pool = lessViewed.length > 0 ? lessViewed : moreViewed;
+        pickedVideo = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+  } else {
+    const randomIndex = Math.floor(Math.random() * unplayed.length);
+    pickedVideo = unplayed[randomIndex];
+  }
 
   // Marca este vídeo como já sorteado nesta rodada
   randomPlayedPaths.add(pickedVideo.path);
@@ -3544,7 +3907,7 @@ function executeRandomPlay() {
   const cardEl = (document.querySelector(`.notion-card[data-id="${pickedVideo.id}"]`) ||
     document.querySelector(`.notion-table-row[data-id="${pickedVideo.id}"]`)) as HTMLElement | null;
   if (cardEl) {
-    cardEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollVideoIntoCenterView(cardEl, true);
     cardEl.classList.add("selected-highlight");
     setTimeout(() => {
       cardEl.classList.remove("selected-highlight");
@@ -3582,7 +3945,20 @@ function renderTagFilters() {
     return;
   }
 
-  for (const tag of availableProjectTags) {
+  const queryNorm = normalizeSearchText(sidebarTagSearchQuery);
+  const tagsToDisplay = queryNorm
+    ? availableProjectTags.filter((t) => normalizeSearchText(t).includes(queryNorm))
+    : availableProjectTags;
+
+  if (tagsToDisplay.length === 0) {
+    const emptySearch = document.createElement("div");
+    emptySearch.className = "sidebar-tag-search-empty";
+    emptySearch.textContent = `Nenhuma tag encontrada para "${sidebarTagSearchQuery}"`;
+    tagFilterList.appendChild(emptySearch);
+    return;
+  }
+
+  for (const tag of tagsToDisplay) {
     const chip = document.createElement("div");
     const isIncluded = selectedFilterTags.has(tag);
     const isExcluded = excludedFilterTags.has(tag);
@@ -3857,7 +4233,12 @@ async function saveVideoTags() {
 
     closeTagsModal();
     renderTagFilters();
-    renderGrid();
+    const hasActiveTagFilters = selectedFilterTags.size > 0 || excludedFilterTags.size > 0 || filterOnlyUntagged;
+    if (hasActiveTagFilters) {
+      renderGrid(true);
+    } else {
+      updateVideoTagsInDom(activeModalVideo);
+    }
   } catch (err) {
     console.error("Erro ao salvar tags:", err);
   }
@@ -4135,6 +4516,126 @@ async function handleRenameVideoSubmit() {
 }
 
 // ============================================================
+// VERIFICAÇÃO E INSTALAÇÃO DE ATUALIZAÇÕES (IN-APP UPDATER)
+// ============================================================
+function compareSemver(v1: string, v2: string): number {
+  const clean1 = v1.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const clean2 = v2.replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(clean1.length, clean2.length); i++) {
+    const num1 = clean1[i] || 0;
+    const num2 = clean2[i] || 0;
+    if (num1 > num2) return 1;
+    if (num1 < num2) return -1;
+  }
+  return 0;
+}
+
+async function checkForUpdates(manual: boolean = false) {
+  try {
+    const res = await fetch("https://api.github.com/repos/LucasMKS/lms-explorer/releases/latest", {
+      headers: { Accept: "application/vnd.github.v3+json" },
+    });
+    if (!res.ok) {
+      if (manual) {
+        await showAlertDialog(`Não foi possível verificar atualizações (código ${res.status}).`, "Verificação de Atualizações");
+      }
+      return;
+    }
+
+    const data = await res.json();
+    const latestTag = (data.tag_name || "").trim();
+    if (!latestTag) return;
+
+    if (compareSemver(latestTag, APP_VERSION) > 0) {
+      // Nova versão encontrada!
+      let exeAsset = data.assets?.find((a: any) => typeof a.name === "string" && (a.name.endsWith("-setup.exe") || a.name.endsWith(".exe")));
+      if (!exeAsset) {
+        exeAsset = data.assets?.find((a: any) => typeof a.name === "string" && a.name.endsWith(".msi"));
+      }
+
+      updateDownloadUrl = exeAsset?.browser_download_url || null;
+      updateReleaseHtmlUrl = data.html_url || "https://github.com/LucasMKS/lms-explorer/releases";
+
+      if (statusbarUpdateBadge) {
+        statusbarUpdateBadge.classList.remove("hidden");
+        statusbarUpdateBadge.title = `Nova versão ${latestTag} disponível! Clique para atualizar.`;
+      }
+
+      openUpdateModal(data);
+    } else {
+      if (manual) {
+        await showAlertDialog(
+          `Você já está utilizando a versão mais recente (v${APP_VERSION}) do LMS Video Explorer!`,
+          "Aplicativo Atualizado"
+        );
+      }
+    }
+  } catch (err) {
+    if (manual) {
+      await showAlertDialog(`Erro ao conectar ao servidor de atualizações do GitHub: ${err}`, "Erro de Conexão");
+    }
+  }
+}
+
+function openUpdateModal(releaseData: any) {
+  if (!updateModal) return;
+  if (updateModalTitle) updateModalTitle.textContent = releaseData.name || "Nova Versão Disponível!";
+  if (updateModalVersionTag) updateModalVersionTag.textContent = releaseData.tag_name || "";
+  if (updateModalDesc) {
+    const pubDate = releaseData.published_at ? formatDate(Math.floor(new Date(releaseData.published_at).getTime() / 1000)) : "";
+    updateModalDesc.innerHTML = `Uma nova atualização oficial do <strong>LMS Video Explorer</strong> (${escapeHtml(releaseData.tag_name)}) está pronta para instalação${pubDate ? ` (lançada em ${pubDate})` : ""}.`;
+  }
+  if (updateModalNotesBox) {
+    updateModalNotesBox.textContent = releaseData.body || "Correções e melhorias de desempenho.";
+  }
+  if (updateModalProgressWrap) updateModalProgressWrap.classList.add("hidden");
+  if (btnUpdateNow) {
+    btnUpdateNow.disabled = false;
+    btnUpdateNow.textContent = "Atualizar Agora";
+  }
+  if (btnUpdateLater) btnUpdateLater.disabled = false;
+  updateModal.classList.remove("hidden");
+}
+
+async function handleApplyUpdate() {
+  if (!updateDownloadUrl) {
+    if (updateReleaseHtmlUrl) {
+      window.open(updateReleaseHtmlUrl, "_blank");
+    }
+    return;
+  }
+
+  if (btnUpdateNow) {
+    btnUpdateNow.disabled = true;
+    btnUpdateNow.textContent = "Baixando...";
+  }
+  if (btnUpdateLater) btnUpdateLater.disabled = true;
+  if (updateModalProgressWrap) updateModalProgressWrap.classList.remove("hidden");
+  if (updateProgressStatus) updateProgressStatus.textContent = "Baixando instalador oficial via GitHub...";
+
+  try {
+    await invoke("download_and_install_update", { downloadUrl: updateDownloadUrl });
+  } catch (err) {
+    if (updateModalProgressWrap) updateModalProgressWrap.classList.add("hidden");
+    if (btnUpdateNow) {
+      btnUpdateNow.disabled = false;
+      btnUpdateNow.textContent = "Atualizar Agora";
+    }
+    if (btnUpdateLater) btnUpdateLater.disabled = false;
+    const openGithub = await showConfirmDialog({
+      title: "Falha no Download Automático",
+      message: `Não foi possível concluir a atualização automática: ${err}\n\nDeseja abrir a página do Release no navegador para baixar manualmente?`,
+      confirmText: "Abrir no Navegador",
+      cancelText: "Fechar",
+      type: "info",
+    });
+    if (openGithub && updateReleaseHtmlUrl) {
+      window.open(updateReleaseHtmlUrl, "_blank");
+    }
+  }
+}
+
+// ============================================================
 // CONFIGURAÇÕES & MENUBAR
 // ============================================================
 function openSettingsModal() {
@@ -4200,6 +4701,24 @@ window.addEventListener("DOMContentLoaded", () => {
   subviewSettingConcurrency?.addEventListener("change", () => {
     concurrencySetting = parseInt(subviewSettingConcurrency.value, 10);
     localStorage.setItem("lms_concurrency", concurrencySetting.toString());
+  });
+
+  subviewSettingRandomWeightEnabled?.addEventListener("change", () => {
+    if (!subviewSettingRandomWeightEnabled) return;
+    randomWeightEnabled = subviewSettingRandomWeightEnabled.checked;
+    localStorage.setItem("lms_random_weight_enabled", randomWeightEnabled ? "true" : "false");
+    if (subviewRandomWeightSliderContainer) {
+      subviewRandomWeightSliderContainer.classList.toggle("hidden", !randomWeightEnabled);
+    }
+    updateRandomButtonTooltip();
+  });
+
+  subviewSettingRandomWeightSlider?.addEventListener("input", () => {
+    if (!subviewSettingRandomWeightSlider) return;
+    randomWeightPercent = parseInt(subviewSettingRandomWeightSlider.value, 10);
+    localStorage.setItem("lms_random_weight_percent", randomWeightPercent.toString());
+    updateRandomWeightBadge(randomWeightPercent);
+    updateRandomButtonTooltip();
   });
 
   subviewBtnClearCache?.addEventListener("click", async () => {
@@ -4316,9 +4835,28 @@ window.addEventListener("DOMContentLoaded", () => {
   menubarBtnAbout?.addEventListener("click", () => {
     closeAllMenubarDropdowns();
     showAlertDialog(
-      "LMS Video Explorer • v1.0.0\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
+      "LMS Video Explorer • v0.2.0\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
       "Sobre o LMS Video Explorer"
     );
+  });
+
+  menuActCheckUpdates?.addEventListener("click", () => {
+    closeAllMenubarDropdowns();
+    checkForUpdates(true);
+  });
+
+  btnCheckUpdatesSettings?.addEventListener("click", () => {
+    checkForUpdates(true);
+  });
+
+  btnUpdateNow?.addEventListener("click", handleApplyUpdate);
+  btnUpdateLater?.addEventListener("click", () => updateModal?.classList.add("hidden"));
+  btnCloseUpdateModal?.addEventListener("click", () => updateModal?.classList.add("hidden"));
+  btnUpdateGithub?.addEventListener("click", () => {
+    if (updateReleaseHtmlUrl) window.open(updateReleaseHtmlUrl, "_blank");
+  });
+  statusbarUpdateBadge?.addEventListener("click", () => {
+    if (updateModal) updateModal.classList.remove("hidden");
   });
 
   // Atalhos Globais de Teclado
@@ -4349,6 +4887,10 @@ window.addEventListener("DOMContentLoaded", () => {
       if (projectManagePasswordModal && !projectManagePasswordModal.classList.contains("hidden")) projectManagePasswordModal.classList.add("hidden");
       if (!batchTagsModal.classList.contains("hidden")) batchTagsModal.classList.add("hidden");
       if (!tagsModal.classList.contains("hidden")) closeTagsModal();
+      if (updateModal && !updateModal.classList.contains("hidden")) {
+        updateModal.classList.add("hidden");
+        return;
+      }
       if (duplicatesModal && !duplicatesModal.classList.contains("hidden")) {
         duplicatesModal.classList.add("hidden");
         return;
@@ -4493,6 +5035,20 @@ window.addEventListener("DOMContentLoaded", () => {
       sidebarNewTagWrap?.classList.add("hidden");
       if (sidebarNewTagInput) sidebarNewTagInput.value = "";
     }
+  });
+
+  // Busca de Tags na Barra Lateral
+  sidebarTagSearchInput?.addEventListener("input", () => {
+    sidebarTagSearchQuery = sidebarTagSearchInput.value.trim();
+    sidebarTagSearchClear?.classList.toggle("hidden", sidebarTagSearchQuery === "");
+    renderTagFilters();
+  });
+
+  sidebarTagSearchClear?.addEventListener("click", () => {
+    sidebarTagSearchQuery = "";
+    if (sidebarTagSearchInput) sidebarTagSearchInput.value = "";
+    sidebarTagSearchClear?.classList.add("hidden");
+    renderTagFilters();
   });
 
   // Alternador de Visualização (Grade / Tabela)
@@ -4680,6 +5236,13 @@ window.addEventListener("DOMContentLoaded", () => {
   btnCloseBatchTagsModal.addEventListener("click", () => {
     batchTagsModal.classList.add("hidden");
   });
+  btnBatchAddInputTag?.addEventListener("click", handleAddBatchInputTag);
+  batchTagInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitBatchTags();
+    }
+  });
   btnSubmitBatchTags.addEventListener("click", submitBatchTags);
 
   btnPauseThumbs.addEventListener("click", () => {
@@ -4778,7 +5341,13 @@ window.addEventListener("DOMContentLoaded", () => {
 
   ctxTagsOpenModal?.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (contextTargetVideo) openTagsModal(contextTargetVideo);
+    if (contextTargetVideo) {
+      if (selectedVideoIds.size > 1 && selectedVideoIds.has(contextTargetVideo.id)) {
+        openBatchTagsModal("add");
+      } else {
+        openTagsModal(contextTargetVideo);
+      }
+    }
     closeContextMenu();
   });
 
@@ -5051,4 +5620,5 @@ window.addEventListener("DOMContentLoaded", () => {
   loadRandomHistory();
   updateRandomButtonTooltip();
   refreshProjectsList();
+  setTimeout(() => checkForUpdates(false), 2500);
 });
