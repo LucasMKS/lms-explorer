@@ -73,6 +73,21 @@ pub struct ProjectSummary {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct TagGroup {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ProjectTagsState {
+    pub available_tags: Vec<String>,
+    pub tag_groups: Vec<TagGroup>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ProjectDetails {
     pub id: String,
     pub name: String,
@@ -84,6 +99,8 @@ pub struct ProjectDetails {
     pub favorites: HashSet<String>,
     pub tags: HashMap<String, Vec<String>>,
     pub available_tags: Vec<String>,
+    #[serde(default)]
+    pub tag_groups: Vec<TagGroup>,
     pub durations: HashMap<String, u64>,
     #[serde(default)]
     pub play_counts: HashMap<String, u64>,
@@ -111,6 +128,8 @@ pub struct ProjectViewResult {
     pub include_subfolders: bool,
     pub videos: Vec<VideoItem>,
     pub available_tags: Vec<String>,
+    #[serde(default)]
+    pub tag_groups: Vec<TagGroup>,
     #[serde(default)]
     pub sort_mode: Option<String>,
     #[serde(default)]
@@ -304,6 +323,7 @@ fn create_project(name: String) -> Result<ProjectDetails, String> {
         favorites: HashSet::new(),
         tags: HashMap::new(),
         available_tags: Vec::new(),
+        tag_groups: Vec::new(),
         durations: HashMap::new(),
         play_counts: HashMap::new(),
         last_played: HashMap::new(),
@@ -419,10 +439,10 @@ fn add_project_tag(project_id: String, tag: String) -> Result<Vec<String>, Strin
     if clean.is_empty() {
         return Err("A tag não pode ser vazia".into());
     }
+    let _guard = PROJECT_MUTEX.lock().unwrap();
     let mut details = load_project_details(&project_id)?;
     if !details.available_tags.contains(&clean) {
         details.available_tags.push(clean);
-        details.available_tags.sort();
         save_project_details(&details)?;
     }
     Ok(details.available_tags)
@@ -431,13 +451,90 @@ fn add_project_tag(project_id: String, tag: String) -> Result<Vec<String>, Strin
 #[tauri::command]
 fn remove_project_tag(project_id: String, tag: String) -> Result<Vec<String>, String> {
     let clean = tag.trim().to_lowercase();
+    let _guard = PROJECT_MUTEX.lock().unwrap();
     let mut details = load_project_details(&project_id)?;
     details.available_tags.retain(|t| t != &clean);
     for tags in details.tags.values_mut() {
         tags.retain(|t| t != &clean);
     }
+    for group in details.tag_groups.iter_mut() {
+        group.tags.retain(|t| t != &clean);
+    }
     save_project_details(&details)?;
     Ok(details.available_tags)
+}
+
+#[tauri::command]
+fn rename_project_tag(
+    project_id: String,
+    old_tag: String,
+    new_tag: String,
+) -> Result<ProjectTagsState, String> {
+    let old_clean = old_tag.trim().to_lowercase();
+    let new_clean = new_tag
+        .trim()
+        .to_lowercase()
+        .trim_start_matches('#')
+        .replace(' ', "-");
+
+    if new_clean.is_empty() {
+        return Err("O novo nome da tag não pode ser vazio".into());
+    }
+    if old_clean == new_clean {
+        let details = load_project_details(&project_id)?;
+        return Ok(ProjectTagsState {
+            available_tags: details.available_tags,
+            tag_groups: details.tag_groups,
+        });
+    }
+
+    let _guard = PROJECT_MUTEX.lock().unwrap();
+    let mut details = load_project_details(&project_id)?;
+
+    let already_exists = details.available_tags.contains(&new_clean);
+    if already_exists {
+        details.available_tags.retain(|t| t != &old_clean);
+    } else if let Some(pos) = details.available_tags.iter().position(|t| t == &old_clean) {
+        details.available_tags[pos] = new_clean.clone();
+    } else {
+        details.available_tags.push(new_clean.clone());
+    }
+
+    for tags in details.tags.values_mut() {
+        if tags.contains(&old_clean) {
+            tags.retain(|t| t != &old_clean);
+            if !tags.contains(&new_clean) {
+                tags.push(new_clean.clone());
+            }
+        }
+    }
+
+    for group in details.tag_groups.iter_mut() {
+        if group.tags.contains(&old_clean) {
+            group.tags.retain(|t| t != &old_clean);
+            if !group.tags.contains(&new_clean) {
+                group.tags.push(new_clean.clone());
+            }
+        }
+    }
+
+    save_project_details(&details)?;
+    Ok(ProjectTagsState {
+        available_tags: details.available_tags,
+        tag_groups: details.tag_groups,
+    })
+}
+
+#[tauri::command]
+fn save_tag_groups(
+    project_id: String,
+    tag_groups: Vec<TagGroup>,
+) -> Result<Vec<TagGroup>, String> {
+    let _guard = PROJECT_MUTEX.lock().unwrap();
+    let mut details = load_project_details(&project_id)?;
+    details.tag_groups = tag_groups;
+    save_project_details(&details)?;
+    Ok(details.tag_groups)
 }
 
 #[tauri::command]
@@ -713,6 +810,7 @@ fn load_project_videos_internal(details: &ProjectDetails) -> Result<ProjectViewR
         include_subfolders: details.include_subfolders,
         videos,
         available_tags: details.available_tags.clone(),
+        tag_groups: details.tag_groups.clone(),
         sort_mode: details.sort_mode.clone(),
         grid_size: details.grid_size.clone(),
         view_mode: details.view_mode.clone(),
@@ -1728,33 +1826,73 @@ fn move_videos_to_trash(
 }
 
 #[tauri::command]
-fn download_and_install_update(download_url: String) -> Result<(), String> {
-    let temp_dir = std::env::temp_dir();
-    let installer_path = temp_dir.join("lms_explorer_setup.exe");
+async fn download_and_install_update(download_url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let is_msi = download_url.to_lowercase().ends_with(".msi");
+        let temp_dir = std::env::temp_dir();
+        let file_name = if is_msi {
+            "lms_explorer_update.msi"
+        } else {
+            "lms_explorer_update_setup.exe"
+        };
+        let installer_path = temp_dir.join(file_name);
 
-    // Usa o curl.exe nativo do Windows para baixar o instalador
-    let status = std::process::Command::new("curl.exe")
-        .args([
-            "-f",
-            "-L",
-            "-o",
-            installer_path.to_str().ok_or("Caminho temporário inválido")?,
-            &download_url,
-        ])
-        .status()
-        .map_err(|e| format!("Falha ao iniciar download via curl: {}", e))?;
+        // Remove qualquer instalador antigo em cache no %TEMP%
+        let _ = fs::remove_file(&installer_path);
 
-    if !status.success() {
-        return Err(format!("O download falhou com status {:?}", status.code()));
-    }
+        let installer_path_str = installer_path
+            .to_str()
+            .ok_or_else(|| "Caminho temporário inválido".to_string())?;
 
-    // Executa o instalador baixado
-    std::process::Command::new(&installer_path)
-        .spawn()
-        .map_err(|e| format!("Falha ao iniciar instalador: {}", e))?;
+        // Baixa o instalador oficial (NSIS Setup ou MSI) sem abrir janela de console
+        let status = Command::new("curl.exe")
+            .args([
+                "-f",
+                "-L",
+                "--retry",
+                "2",
+                "-o",
+                installer_path_str,
+                &download_url,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Falha ao iniciar download via curl: {}", e))?;
 
-    // Encerra a aplicação para liberar os binários para atualização
-    std::process::exit(0);
+        if !status.success() {
+            let _ = fs::remove_file(&installer_path);
+            return Err(format!("O download falhou com status {:?}", status.code()));
+        }
+
+        // Verifica se o arquivo baixado é válido (> 100 KB)
+        let meta = fs::metadata(&installer_path)
+            .map_err(|e| format!("Arquivo baixado não encontrado: {}", e))?;
+        if meta.len() < 100_000 {
+            let _ = fs::remove_file(&installer_path);
+            return Err("O arquivo baixado parece incompleto ou corrompido.".into());
+        }
+
+        // Lança o instalador oficial que sobrescreve a versão atual e atualiza os atalhos
+        if is_msi {
+            Command::new("msiexec.exe")
+                .args(["/i", installer_path_str])
+                .spawn()
+                .map_err(|e| format!("Falha ao iniciar instalador MSI: {}", e))?;
+        } else {
+            // Verifica se estamos rodando a partir de um diretório de instalação válido (não %TEMP%)
+            // O instalador NSIS do Tauri (currentUser) já lê o InstallDirRegKey e sobrescreve
+            // a instalação anterior no mesmo diretório, atualizando o atalho da Área de Trabalho
+            // e do Menu Iniciar sem duplicar arquivos.
+            Command::new(&installer_path)
+                .spawn()
+                .map_err(|e| format!("Falha ao iniciar instalador NSIS: {}", e))?;
+        }
+
+        // Encerra o processo atual imediatamente para liberar lms-explorer.exe para sobrescrita
+        std::process::exit(0);
+    })
+    .await
+    .map_err(|e| format!("Erro interno na tarefa de atualização: {}", e))?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1774,6 +1912,8 @@ pub fn run() {
             remove_folders_from_project,
             add_project_tag,
             remove_project_tag,
+            rename_project_tag,
+            save_tag_groups,
             add_dropped_paths,
             add_individual_files,
             remove_individual_file,

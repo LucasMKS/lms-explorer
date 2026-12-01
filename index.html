@@ -93,6 +93,18 @@
               <div class="menubar-action" data-set-zoom="medium">Ícones Médios (M)</div>
               <div class="menubar-action" data-set-zoom="large">Ícones Grandes (G)</div>
               <div class="menubar-divider"></div>
+              <div class="menubar-action" id="menu-act-tag-sort-added">
+                <span>Tags: Ordem de Adição</span>
+                <span class="menubar-check" id="menu-check-tag-sort-added">✓</span>
+              </div>
+              <div class="menubar-action" id="menu-act-tag-sort-alpha">
+                <span>Tags: Ordem Alfabética (A–Z)</span>
+                <span class="menubar-check" id="menu-check-tag-sort-alpha"></span>
+              </div>
+              <div class="menubar-divider"></div>
+              <div class="menubar-action" id="menu-act-manage-tags">
+                <span>Gerenciar Tags e Grupos...</span>
+              </div>
               <div class="menubar-action" id="menu-act-stats">
                 <span>Estatísticas do Projeto</span>
               </div>
@@ -230,13 +242,30 @@
         <div class="sidebar-nav-section flex-grow">
           <div class="sidebar-section-header">
             <span class="sidebar-section-title">TAGS</span>
-            <button id="btn-sidebar-add-tag" class="sidebar-action-pill" title="Criar nova tag no projeto">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M5 12h14" />
-                <path d="M12 5v14" />
-              </svg>
-              <span>+ Tag</span>
-            </button>
+            <div class="sidebar-tag-header-actions">
+              <button id="btn-sidebar-tag-sort" class="sidebar-mini-icon-btn" title="Ordenar tags: Ordem de Adição (clique para alternar para A–Z)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 6h13" />
+                  <path d="M3 12h9" />
+                  <path d="M3 18h5" />
+                  <path d="M18 14v6" />
+                  <path d="m15 17 3 3 3-3" />
+                </svg>
+              </button>
+              <button id="btn-sidebar-manage-tags" class="sidebar-mini-icon-btn" title="Gerenciar Tags e Grupos">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+              <button id="btn-sidebar-add-tag" class="sidebar-action-pill" title="Criar nova tag no projeto">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M5 12h14" />
+                  <path d="M12 5v14" />
+                </svg>
+                <span>+ Tag</span>
+              </button>
+            </div>
           </div>
           <!-- Input Inline para Nova Tag na Sidebar -->
           <div id="sidebar-new-tag-wrap" class="sidebar-new-tag-wrap hidden">
@@ -591,6 +620,21 @@
                 </div>
               </div>
 
+              <!-- Seção Gerenciar Tags & Grupos -->
+              <div class="subview-section-card">
+                <div class="subview-section-title">Organização & Tags</div>
+                <div class="subview-setting-row">
+                  <div class="subview-setting-info">
+                    <span class="subview-setting-label">Gerenciar Tags e Grupos do Projeto</span>
+                    <span class="subview-setting-desc">Crie, renomeie ou exclua tags do projeto ativo, organize tags em grupos discretos na barra lateral e escolha a ordenação padrão.</span>
+                  </div>
+                  <button id="subview-btn-open-manage-tags" class="app-pill-btn primary-glow">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
+                    <span>Gerenciar Tags</span>
+                  </button>
+                </div>
+              </div>
+
               <!-- Seção Reprodução & Interface -->
               <div class="subview-section-card">
                 <div class="subview-section-title">Reprodução & Interface</div>
@@ -744,7 +788,7 @@
                 <div class="subview-setting-row">
                   <div class="subview-setting-info">
                     <span class="subview-setting-label">Versão Instalada</span>
-                    <span class="subview-setting-desc" id="settings-app-version-label">v0.2.0 • Verifique e instale atualizações oficiais do GitHub diretamente pelo aplicativo.</span>
+                    <span class="subview-setting-desc" id="settings-app-version-label">v0.2.1 • Verifique e instale atualizações oficiais do GitHub diretamente pelo aplicativo.</span>
                   </div>
                   <button id="btn-check-updates-settings" class="app-pill-btn secondary">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -810,6 +854,69 @@
               <div class="subview-section-card">
                 <div class="subview-section-title">Distribuição por Pasta</div>
                 <div id="subview-stats-folders-summary" class="stats-folders-list"></div>
+              </div>
+            </div>
+
+            <!-- 4. PAINEL DE GERENCIAMENTO DE TAGS E GRUPOS -->
+            <div id="subview-pane-tags" class="subview-pane hidden">
+              <div class="subview-pane-header">
+                <div class="subview-pane-title-group">
+                  <h2>
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg>
+                    Gerenciar Tags & Grupos
+                  </h2>
+                  <p>Crie, renomeie ou exclua tags e organize-as em grupos discretos na barra lateral.</p>
+                </div>
+                <div class="subview-actions-cluster">
+                  <button id="tags-mgr-btn-back-settings" class="app-pill-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span>Configurações</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Card: Grupos de Tags (Pastas discretas) -->
+              <div class="subview-section-card">
+                <div class="subview-section-title">Grupos de Tags (Pastas na Barra Lateral)</div>
+                <p class="tags-mgr-helper-text">Crie grupos com uma cor discreta para organizar suas tags sem poluir a barra lateral. Excluir um grupo não apaga suas tags.</p>
+
+                <div class="tags-mgr-create-group-row">
+                  <input type="text" id="tags-mgr-new-group-name" class="app-text-input" placeholder="Nome do grupo (ex: Projetos, Tutoriais, Favoritas...)" autocomplete="off" spellcheck="false" />
+                  <div id="tags-mgr-group-color-picker" class="group-color-swatches" title="Escolha uma cor discreta para o grupo"></div>
+                  <button id="tags-mgr-btn-create-group" class="app-pill-btn primary-glow">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                    <span>Criar Grupo</span>
+                  </button>
+                </div>
+
+                <div id="tags-mgr-groups-list" class="tags-mgr-groups-list"></div>
+              </div>
+
+              <!-- Card: Criar e Gerenciar Tags -->
+              <div class="subview-section-card">
+                <div class="tags-mgr-list-header">
+                  <div class="subview-section-title" style="margin-bottom: 0;">Tags do Projeto (<span id="tags-mgr-total-count">0</span>)</div>
+                  <div class="tags-mgr-list-controls">
+                    <input type="text" id="tags-mgr-search-input" class="app-text-input tags-mgr-search-input" placeholder="Filtrar tags..." autocomplete="off" spellcheck="false" />
+                    <select id="tags-mgr-sort-select" class="app-select tags-mgr-sort-select" title="Ordenação das tags">
+                      <option value="added">Ordem de Adição</option>
+                      <option value="alpha">Ordem Alfabética (A–Z)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="tags-mgr-create-tag-row">
+                  <input type="text" id="tags-mgr-new-tag-input" class="app-text-input" placeholder="Nova tag... (ex: 4k, editar, destaque)" autocomplete="off" spellcheck="false" />
+                  <select id="tags-mgr-new-tag-group" class="app-select tags-mgr-group-select">
+                    <option value="">Sem grupo</option>
+                  </select>
+                  <button id="tags-mgr-btn-create-tag" class="app-pill-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                    <span>Criar Tag</span>
+                  </button>
+                </div>
+
+                <div id="tags-mgr-tags-list" class="tags-mgr-tags-list"></div>
               </div>
             </div>
           </div>
@@ -1476,7 +1583,7 @@
             </div>
             <div>
               <h3 id="update-modal-title" style="margin: 0; font-size: 1.05rem;">Nova Versão Disponível!</h3>
-              <span id="update-modal-version-tag" style="font-size: 0.78rem; color: var(--accent-primary); font-weight: 600;">v0.2.0</span>
+              <span id="update-modal-version-tag" style="font-size: 0.78rem; color: var(--accent-primary); font-weight: 600;">v0.2.1</span>
             </div>
           </div>
           <button id="btn-close-update-modal" class="modal-close-icon-btn">

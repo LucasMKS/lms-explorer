@@ -35,6 +35,18 @@ interface ProjectSummary {
   is_locked?: boolean;
 }
 
+interface TagGroup {
+  id: string;
+  name: string;
+  color: string;
+  tags: string[];
+}
+
+interface ProjectTagsState {
+  available_tags: string[];
+  tag_groups: TagGroup[];
+}
+
 interface ProjectViewResult {
   project_id: string;
   project_name: string;
@@ -43,6 +55,7 @@ interface ProjectViewResult {
   include_subfolders: boolean;
   videos: VideoItem[];
   available_tags: string[];
+  tag_groups?: TagGroup[];
   sort_mode?: string | null;
   grid_size?: string | null;
   view_mode?: string | null;
@@ -257,13 +270,48 @@ type SortMode =
 
 type ViewMode = "grid" | "table";
 type GroupByMode = "none" | "folder" | "tag" | "date" | "format" | "status";
+type TagSortMode = "added" | "alpha";
+
+const TAG_GROUP_COLORS: { id: string; label: string; hex: string }[] = [
+  { id: "slate", label: "Ardósia", hex: "#64748b" },
+  { id: "blue", label: "Azul Névoa", hex: "#5b82b8" },
+  { id: "teal", label: "Petróleo", hex: "#4e9a8e" },
+  { id: "sage", label: "Sálvia", hex: "#6b9676" },
+  { id: "amber", label: "Âmbar Suave", hex: "#b89356" },
+  { id: "violet", label: "Lavanda Escura", hex: "#8b74b8" },
+  { id: "rose", label: "Rosa Fosco", hex: "#b36b7c" },
+  { id: "taupe", label: "Cinza Quente", hex: "#968478" },
+];
+
+function getTagGroupHex(colorId: string): string {
+  return TAG_GROUP_COLORS.find((c) => c.id === colorId)?.hex || "#64748b";
+}
 
 let currentSortMode: SortMode = (localStorage.getItem("lms_sort_mode") as SortMode) || "name-asc";
 let currentGridSize: "small" | "medium" | "large" =
   (localStorage.getItem("lms_grid_size") as "small" | "medium" | "large") || "medium";
 let currentViewMode: ViewMode = (localStorage.getItem("lms_view_mode") as ViewMode) || "grid";
 let currentGroupBy: GroupByMode = (localStorage.getItem("lms_group_by") as GroupByMode) || "none";
+let currentTagSortMode: TagSortMode =
+  (localStorage.getItem("lms_tag_sort_mode") as TagSortMode) || "added";
+let projectTagGroups: TagGroup[] = [];
+let collapsedTagGroupIds: Set<string> = new Set(
+  (() => {
+    try {
+      return JSON.parse(localStorage.getItem("lms_collapsed_tag_groups") || "[]");
+    } catch {
+      return [];
+    }
+  })()
+);
 let collapsedGroupIds: Set<string> = new Set();
+
+function getOrderedTags(tags: string[]): string[] {
+  if (currentTagSortMode === "alpha") {
+    return [...tags].sort((a, b) => a.localeCompare(b, "pt-BR", { sensitivity: "base" }));
+  }
+  return [...tags];
+}
 
 // Seleção em Lote & Navegação Desktop
 let selectedVideoIds: Set<string> = new Set();
@@ -436,6 +484,34 @@ const subviewBreadcrumbCurrent = document.getElementById("subview-breadcrumb-cur
 const subviewPaneSources = document.getElementById("subview-pane-sources") as HTMLDivElement;
 const subviewPaneSettings = document.getElementById("subview-pane-settings") as HTMLDivElement;
 const subviewPaneStats = document.getElementById("subview-pane-stats") as HTMLDivElement;
+const subviewPaneTags = document.getElementById("subview-pane-tags") as HTMLDivElement | null;
+
+// Gerenciar Tags & Grupos Elements
+const menuActTagSortAdded = document.getElementById("menu-act-tag-sort-added") as HTMLElement | null;
+const menuActTagSortAlpha = document.getElementById("menu-act-tag-sort-alpha") as HTMLElement | null;
+const menuCheckTagSortAdded = document.getElementById("menu-check-tag-sort-added") as HTMLElement | null;
+const menuCheckTagSortAlpha = document.getElementById("menu-check-tag-sort-alpha") as HTMLElement | null;
+const menuActManageTags = document.getElementById("menu-act-manage-tags") as HTMLElement | null;
+const btnSidebarTagSort = document.getElementById("btn-sidebar-tag-sort") as HTMLButtonElement | null;
+const btnSidebarManageTags = document.getElementById("btn-sidebar-manage-tags") as HTMLButtonElement | null;
+const subviewBtnOpenManageTags = document.getElementById("subview-btn-open-manage-tags") as HTMLButtonElement | null;
+const tagsMgrBtnBackSettings = document.getElementById("tags-mgr-btn-back-settings") as HTMLButtonElement | null;
+const tagsMgrNewGroupName = document.getElementById("tags-mgr-new-group-name") as HTMLInputElement | null;
+const tagsMgrGroupColorPicker = document.getElementById("tags-mgr-group-color-picker") as HTMLDivElement | null;
+const tagsMgrBtnCreateGroup = document.getElementById("tags-mgr-btn-create-group") as HTMLButtonElement | null;
+const tagsMgrGroupsList = document.getElementById("tags-mgr-groups-list") as HTMLDivElement | null;
+const tagsMgrTotalCount = document.getElementById("tags-mgr-total-count") as HTMLElement | null;
+const tagsMgrSearchInput = document.getElementById("tags-mgr-search-input") as HTMLInputElement | null;
+const tagsMgrSortSelect = document.getElementById("tags-mgr-sort-select") as HTMLSelectElement | null;
+const tagsMgrNewTagInput = document.getElementById("tags-mgr-new-tag-input") as HTMLInputElement | null;
+const tagsMgrNewTagGroup = document.getElementById("tags-mgr-new-tag-group") as HTMLSelectElement | null;
+const tagsMgrBtnCreateTag = document.getElementById("tags-mgr-btn-create-tag") as HTMLButtonElement | null;
+const tagsMgrTagsList = document.getElementById("tags-mgr-tags-list") as HTMLDivElement | null;
+
+let selectedNewGroupColor = "slate";
+let tagsMgrSearchQuery = "";
+let editingTagName: string | null = null;
+let editingGroupId: string | null = null;
 
 // Sources Subview Elements
 const subviewBtnAddFolder = document.getElementById("subview-btn-add-folder") as HTMLButtonElement;
@@ -557,7 +633,7 @@ const sidebarTagSearchClear = document.getElementById("sidebar-tag-search-clear"
 let sidebarTagSearchQuery = "";
 
 // Elementos de Atualização do Aplicativo (In-App Updater)
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.2.1";
 let updateDownloadUrl: string | null = null;
 let updateReleaseHtmlUrl: string | null = null;
 const updateModal = document.getElementById("update-modal") as HTMLDivElement | null;
@@ -709,6 +785,7 @@ async function switchProject(projectId: string, password?: string) {
     currentIncludeSubfolders = result.include_subfolders;
     allVideos = result.videos;
     availableProjectTags = result.available_tags;
+    projectTagGroups = result.tag_groups || [];
 
     currentProjectNameEl.textContent = currentProjectName;
     const totalSources = currentProjectFolders.length + currentProjectFiles.length;
@@ -727,6 +804,8 @@ async function switchProject(projectId: string, password?: string) {
       renderSubviewSources();
     } else if (activeSubviewPane === "stats") {
       renderSubviewStats();
+    } else if (activeSubviewPane === "tags") {
+      renderSubviewTags();
     }
 
     if (currentProjectFolders.length === 0 && currentProjectFiles.length === 0) {
@@ -879,7 +958,7 @@ function escapeHtml(str: string): string {
   return div.innerHTML;
 }
 
-type SubviewPane = "sources" | "settings" | "stats";
+type SubviewPane = "sources" | "settings" | "stats" | "tags";
 let activeSubviewPane: SubviewPane | null = null;
 
 function openWorkspaceSubview(pane: SubviewPane) {
@@ -892,6 +971,7 @@ function openWorkspaceSubview(pane: SubviewPane) {
   subviewPaneSources.classList.add("hidden");
   subviewPaneSettings.classList.add("hidden");
   subviewPaneStats.classList.add("hidden");
+  subviewPaneTags?.classList.add("hidden");
 
   subviewBreadcrumbParent.textContent = currentProjectName || "LMS Explorer";
 
@@ -907,6 +987,11 @@ function openWorkspaceSubview(pane: SubviewPane) {
     subviewBreadcrumbCurrent.textContent = "Métricas & Estatísticas";
     subviewPaneStats.classList.remove("hidden");
     renderSubviewStats();
+  } else if (pane === "tags") {
+    subviewBreadcrumbParent.textContent = "Configurações";
+    subviewBreadcrumbCurrent.textContent = "Gerenciar Tags";
+    subviewPaneTags?.classList.remove("hidden");
+    renderSubviewTags();
   }
 }
 
@@ -3212,7 +3297,7 @@ function renderContextTagsSubmenu(video: VideoItem) {
     return;
   }
 
-  for (const tag of availableProjectTags) {
+  for (const tag of getOrderedTags(availableProjectTags)) {
     const countWithTag = selectedVids.filter((v) => v.tags.includes(tag)).length;
     const isAllChecked = countWithTag === selectedVids.length;
     const isPartial = countWithTag > 0 && !isAllChecked;
@@ -3932,6 +4017,123 @@ function toggleFilterTag(tag: string) {
   renderGrid();
 }
 
+function updateTagSortUI() {
+  if (menuCheckTagSortAdded) {
+    menuCheckTagSortAdded.textContent = currentTagSortMode === "added" ? "✓" : "";
+  }
+  if (menuCheckTagSortAlpha) {
+    menuCheckTagSortAlpha.textContent = currentTagSortMode === "alpha" ? "✓" : "";
+  }
+  if (btnSidebarTagSort) {
+    const isAlpha = currentTagSortMode === "alpha";
+    btnSidebarTagSort.classList.toggle("active", isAlpha);
+    btnSidebarTagSort.title = isAlpha
+      ? "Ordenação: Alfabética A–Z (clique para Ordem de Adição)"
+      : "Ordenação: Ordem de Adição (clique para Alfabética A–Z)";
+  }
+  if (tagsMgrSortSelect) {
+    tagsMgrSortSelect.value = currentTagSortMode;
+  }
+}
+
+function setTagSortMode(mode: TagSortMode) {
+  currentTagSortMode = mode;
+  localStorage.setItem("lms_tag_sort_mode", mode);
+  updateTagSortUI();
+  renderTagFilters();
+  if (activeSubviewPane === "tags") {
+    renderSubviewTags();
+  }
+}
+
+function createSidebarTagChip(tag: string): HTMLElement {
+  const chip = document.createElement("div");
+  const isIncluded = selectedFilterTags.has(tag);
+  const isExcluded = excludedFilterTags.has(tag);
+  chip.className = `sidebar-tag-chip ${isIncluded ? "active" : ""} ${isExcluded ? "excluded" : ""}`;
+  chip.title = isExcluded
+    ? `Tag NEGADA: vídeos com #${tag} estão ocultos. Botão direito para desmarcar.`
+    : isIncluded
+    ? `Tag ATIVA: vídeos com #${tag} são exibidos. Botão esquerdo para desmarcar, botão direito para torná-la negativa.`
+    : `Botão esquerdo para filtrar por #${tag}. Botão direito para marcar como negativa (ocultar vídeos com esta tag).`;
+
+  const colorClass = getTagColorClass(tag);
+  const count = allVideos.filter((v) => v.tags.includes(tag)).length;
+
+  chip.innerHTML = `
+    <span class="sidebar-tag-dot ${colorClass}"></span>
+    <span class="sidebar-tag-label">${escapeHtml(tag)}</span>
+    <span class="sidebar-tag-count">${count}</span>
+    <button class="tag-chip-del" title="Excluir tag do projeto">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  `;
+
+  const delBtn = chip.querySelector(".tag-chip-del") as HTMLButtonElement | null;
+  if (delBtn) {
+    delBtn.onclick = async (e) => {
+      e.stopPropagation();
+      await deleteProjectTagWithConfirm(tag);
+    };
+  }
+
+  chip.onclick = () => {
+    toggleFilterTag(tag);
+  };
+
+  chip.oncontextmenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    filterOnlyUntagged = false;
+    if (excludedFilterTags.has(tag)) {
+      excludedFilterTags.delete(tag);
+    } else {
+      selectedFilterTags.delete(tag);
+      excludedFilterTags.add(tag);
+    }
+    renderTagFilters();
+    renderGrid();
+  };
+
+  return chip;
+}
+
+async function deleteProjectTagWithConfirm(tag: string) {
+  if (!currentProjectId) return;
+  const confirmed = await showConfirmDialog({
+    title: "Excluir Tag",
+    message: `Deseja remover a tag "${tag}" do projeto? Ela será desvinculada de todos os vídeos deste projeto.`,
+    confirmText: "Excluir Tag",
+    danger: true,
+  });
+  if (!confirmed) return;
+  try {
+    const updatedTags = await invoke<string[]>("remove_project_tag", {
+      projectId: currentProjectId,
+      tag,
+    });
+    availableProjectTags = updatedTags;
+    projectTagGroups.forEach((g) => {
+      g.tags = g.tags.filter((t) => t !== tag);
+    });
+    selectedFilterTags.delete(tag);
+    excludedFilterTags.delete(tag);
+    allVideos.forEach((v) => {
+      v.tags = v.tags.filter((t) => t !== tag);
+    });
+    renderTagFilters();
+    renderGrid();
+    if (activeSubviewPane === "tags") {
+      renderSubviewTags();
+    }
+  } catch (err) {
+    showAlertDialog(`Erro ao remover tag: ${err}`, "Erro");
+  }
+}
+
 function renderTagFilters() {
   tagFilterList.innerHTML = "";
 
@@ -3945,12 +4147,15 @@ function renderTagFilters() {
     return;
   }
 
+  const orderedAll = getOrderedTags(availableProjectTags);
   const queryNorm = normalizeSearchText(sidebarTagSearchQuery);
-  const tagsToDisplay = queryNorm
-    ? availableProjectTags.filter((t) => normalizeSearchText(t).includes(queryNorm))
-    : availableProjectTags;
+  const matchingSet = new Set(
+    queryNorm
+      ? orderedAll.filter((t) => normalizeSearchText(t).includes(queryNorm))
+      : orderedAll
+  );
 
-  if (tagsToDisplay.length === 0) {
+  if (matchingSet.size === 0) {
     const emptySearch = document.createElement("div");
     emptySearch.className = "sidebar-tag-search-empty";
     emptySearch.textContent = `Nenhuma tag encontrada para "${sidebarTagSearchQuery}"`;
@@ -3958,83 +4163,480 @@ function renderTagFilters() {
     return;
   }
 
-  for (const tag of tagsToDisplay) {
-    const chip = document.createElement("div");
-    const isIncluded = selectedFilterTags.has(tag);
-    const isExcluded = excludedFilterTags.has(tag);
-    chip.className = `sidebar-tag-chip ${isIncluded ? "active" : ""} ${isExcluded ? "excluded" : ""}`;
-    chip.title = isExcluded
-      ? `Tag NEGADA: vídeos com #${tag} estão ocultos. Botão direito para desmarcar.`
-      : isIncluded
-      ? `Tag ATIVA: vídeos com #${tag} são exibidos. Botão esquerdo para desmarcar, botão direito para torná-la negativa.`
-      : `Botão esquerdo para filtrar por #${tag}. Botão direito para marcar como negativa (ocultar vídeos com esta tag).`;
+  const groupedTagsSet = new Set<string>();
+  let renderedAnyGroup = false;
 
-    const colorClass = getTagColorClass(tag);
-    const count = allVideos.filter((v) => v.tags.includes(tag)).length;
+  // Renderiza grupos de tags discretos (se existirem)
+  for (const group of projectTagGroups) {
+    // Tags que pertencem ao grupo e existem no projeto, respeitando a ordem escolhida
+    const groupValidTags = orderedAll.filter((t) => group.tags.includes(t));
+    groupValidTags.forEach((t) => groupedTagsSet.add(t));
 
-    chip.innerHTML = `
-      <span class="sidebar-tag-dot ${colorClass}"></span>
-      <span class="sidebar-tag-label">${escapeHtml(tag)}</span>
-      <span class="sidebar-tag-count">${count}</span>
-      <button class="tag-chip-del" title="Excluir tag do projeto">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <line x1="18" y1="6" x2="6" y2="18"></line>
-          <line x1="6" y1="6" x2="18" y2="18"></line>
-        </svg>
-      </button>
-    `;
-
-    const delBtn = chip.querySelector(".tag-chip-del") as HTMLButtonElement | null;
-    if (delBtn) {
-      delBtn.onclick = async (e) => {
-        e.stopPropagation();
-        if (!currentProjectId) return;
-        const confirmed = await showConfirmDialog({
-          title: "Excluir Tag",
-          message: `Deseja remover a tag "${tag}" do projeto? Ela será desvinculada de todos os vídeos deste projeto.`,
-          confirmText: "Excluir Tag",
-          danger: true,
-        });
-        if (!confirmed) return;
-        try {
-          const updatedTags = await invoke<string[]>("remove_project_tag", {
-            projectId: currentProjectId,
-            tag,
-          });
-          availableProjectTags = updatedTags;
-          selectedFilterTags.delete(tag);
-          excludedFilterTags.delete(tag);
-          allVideos.forEach((v) => {
-            v.tags = v.tags.filter((t) => t !== tag);
-          });
-          renderTagFilters();
-          renderGrid();
-        } catch (err) {
-          showAlertDialog(`Erro ao remover tag: ${err}`, "Erro");
-        }
-      };
+    const visibleGroupTags = groupValidTags.filter((t) => matchingSet.has(t));
+    if (visibleGroupTags.length === 0) {
+      // Se há busca ativa, oculta grupos sem correspondência; sem busca, oculta grupos vazios para não poluir
+      if (queryNorm || groupValidTags.length === 0) continue;
     }
 
-    chip.onclick = () => {
-      toggleFilterTag(tag);
-    };
+    renderedAnyGroup = true;
+    const isCollapsed = !queryNorm && collapsedTagGroupIds.has(group.id);
+    const groupEl = document.createElement("div");
+    groupEl.className = `sidebar-tag-group ${isCollapsed ? "collapsed" : ""}`;
+    groupEl.style.setProperty("--group-color", getTagGroupHex(group.color));
 
-    chip.oncontextmenu = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      filterOnlyUntagged = false;
-      // Clique direito: alterna diretamente entre negativa (vermelha) e normal
-      if (excludedFilterTags.has(tag)) {
-        excludedFilterTags.delete(tag);
+    const headerEl = document.createElement("div");
+    headerEl.className = "sidebar-tag-group-header";
+    headerEl.title = `Grupo: ${group.name} (${visibleGroupTags.length} tags) • Clique para recolher/expandir`;
+    headerEl.innerHTML = `
+      <svg class="sidebar-tag-group-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+      <svg class="sidebar-tag-group-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
+      </svg>
+      <span class="sidebar-tag-group-name">${escapeHtml(group.name)}</span>
+      <span class="sidebar-tag-group-count">${visibleGroupTags.length}</span>
+    `;
+
+    headerEl.onclick = () => {
+      if (collapsedTagGroupIds.has(group.id)) {
+        collapsedTagGroupIds.delete(group.id);
+        groupEl.classList.remove("collapsed");
       } else {
-        selectedFilterTags.delete(tag);
-        excludedFilterTags.add(tag);
+        collapsedTagGroupIds.add(group.id);
+        groupEl.classList.add("collapsed");
       }
-      renderTagFilters();
-      renderGrid();
+      localStorage.setItem("lms_collapsed_tag_groups", JSON.stringify(Array.from(collapsedTagGroupIds)));
     };
 
-    tagFilterList.appendChild(chip);
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "sidebar-tag-group-body";
+    for (const tag of visibleGroupTags) {
+      bodyEl.appendChild(createSidebarTagChip(tag));
+    }
+
+    groupEl.appendChild(headerEl);
+    groupEl.appendChild(bodyEl);
+    tagFilterList.appendChild(groupEl);
+  }
+
+  // Renderiza tags fora de grupos
+  const ungroupedTags = orderedAll.filter((t) => !groupedTagsSet.has(t) && matchingSet.has(t));
+  if (renderedAnyGroup && ungroupedTags.length > 0) {
+    const divider = document.createElement("div");
+    divider.className = "sidebar-ungrouped-divider";
+    tagFilterList.appendChild(divider);
+  }
+
+  for (const tag of ungroupedTags) {
+    tagFilterList.appendChild(createSidebarTagChip(tag));
+  }
+}
+
+// ============================================================
+// GERENCIADOR DE TAGS E GRUPOS (PÁGINA NAS CONFIGURAÇÕES)
+// ============================================================
+async function persistTagGroups() {
+  if (!currentProjectId) return;
+  try {
+    const saved = await invoke<TagGroup[]>("save_tag_groups", {
+      projectId: currentProjectId,
+      tagGroups: projectTagGroups,
+    });
+    projectTagGroups = saved;
+    renderTagFilters();
+    if (activeSubviewPane === "tags") {
+      renderSubviewTags();
+    }
+  } catch (err) {
+    showAlertDialog(`Erro ao salvar grupos de tags: ${err}`, "Erro");
+  }
+}
+
+function renderGroupColorPicker() {
+  if (!tagsMgrGroupColorPicker) return;
+  tagsMgrGroupColorPicker.innerHTML = "";
+  for (const col of TAG_GROUP_COLORS) {
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = `group-color-swatch ${selectedNewGroupColor === col.id ? "selected" : ""}`;
+    swatch.style.backgroundColor = col.hex;
+    swatch.title = col.label;
+    swatch.onclick = () => {
+      selectedNewGroupColor = col.id;
+      renderGroupColorPicker();
+    };
+    tagsMgrGroupColorPicker.appendChild(swatch);
+  }
+}
+
+function getTagAssignedGroupId(tag: string): string {
+  const found = projectTagGroups.find((g) => g.tags.includes(tag));
+  return found ? found.id : "";
+}
+
+async function assignTagToGroup(tag: string, targetGroupId: string) {
+  for (const g of projectTagGroups) {
+    g.tags = g.tags.filter((t) => t !== tag);
+  }
+  if (targetGroupId) {
+    const target = projectTagGroups.find((g) => g.id === targetGroupId);
+    if (target && !target.tags.includes(tag)) {
+      target.tags.push(tag);
+    }
+  }
+  await persistTagGroups();
+}
+
+async function handleCreateTagGroup() {
+  if (!currentProjectId || !tagsMgrNewGroupName) return;
+  const name = tagsMgrNewGroupName.value.trim();
+  if (!name) {
+    tagsMgrNewGroupName.focus();
+    return;
+  }
+  const duplicate = projectTagGroups.some((g) => g.name.toLowerCase() === name.toLowerCase());
+  if (duplicate) {
+    await showAlertDialog(`Já existe um grupo chamado "${name}".`, "Grupo Duplicado");
+    return;
+  }
+  const newGroup: TagGroup = {
+    id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    color: selectedNewGroupColor,
+    tags: [],
+  };
+  projectTagGroups.push(newGroup);
+  tagsMgrNewGroupName.value = "";
+  await persistTagGroups();
+}
+
+async function handleCreateTagFromManager() {
+  if (!currentProjectId || !tagsMgrNewTagInput) return;
+  const raw = tagsMgrNewTagInput.value.trim().toLowerCase().replace(/^[#\s]+/, "").replace(/\s+/g, "-");
+  if (!raw) {
+    tagsMgrNewTagInput.focus();
+    return;
+  }
+  try {
+    const updatedTags = await invoke<string[]>("add_project_tag", {
+      projectId: currentProjectId,
+      tag: raw,
+    });
+    availableProjectTags = updatedTags;
+    const targetGroupId = tagsMgrNewTagGroup?.value || "";
+    tagsMgrNewTagInput.value = "";
+    if (targetGroupId) {
+      await assignTagToGroup(raw, targetGroupId);
+    } else {
+      renderTagFilters();
+      renderSubviewTags();
+    }
+  } catch (err) {
+    await showAlertDialog(`Erro ao criar tag: ${err}`, "Erro");
+  }
+}
+
+async function handleRenameTag(oldTag: string, rawNewTag: string) {
+  if (!currentProjectId) return;
+  const newTag = rawNewTag.trim().toLowerCase().replace(/^[#\s]+/, "").replace(/\s+/g, "-");
+  if (!newTag || newTag === oldTag) {
+    editingTagName = null;
+    renderSubviewTags();
+    return;
+  }
+  try {
+    const state = await invoke<ProjectTagsState>("rename_project_tag", {
+      projectId: currentProjectId,
+      oldTag,
+      newTag,
+    });
+    availableProjectTags = state.available_tags;
+    projectTagGroups = state.tag_groups;
+
+    // Atualiza vídeos em memória e filtros selecionados
+    allVideos.forEach((v) => {
+      if (v.tags.includes(oldTag)) {
+        v.tags = v.tags.filter((t) => t !== oldTag);
+        if (!v.tags.includes(newTag)) v.tags.push(newTag);
+      }
+    });
+    if (selectedFilterTags.has(oldTag)) {
+      selectedFilterTags.delete(oldTag);
+      selectedFilterTags.add(newTag);
+    }
+    if (excludedFilterTags.has(oldTag)) {
+      excludedFilterTags.delete(oldTag);
+      excludedFilterTags.add(newTag);
+    }
+
+    editingTagName = null;
+    renderTagFilters();
+    renderGrid(true);
+    renderSubviewTags();
+  } catch (err) {
+    await showAlertDialog(`Erro ao renomear tag: ${err}`, "Erro");
+  }
+}
+
+function renderSubviewTags() {
+  renderGroupColorPicker();
+  updateTagSortUI();
+
+  if (tagsMgrTotalCount) {
+    tagsMgrTotalCount.textContent = availableProjectTags.length.toString();
+  }
+
+  // Atualiza select de grupo no formulário "Criar Tag"
+  if (tagsMgrNewTagGroup) {
+    const prevVal = tagsMgrNewTagGroup.value;
+    tagsMgrNewTagGroup.innerHTML = `<option value="">Sem grupo</option>`;
+    for (const g of projectTagGroups) {
+      const opt = document.createElement("option");
+      opt.value = g.id;
+      opt.textContent = g.name;
+      tagsMgrNewTagGroup.appendChild(opt);
+    }
+    if (projectTagGroups.some((g) => g.id === prevVal)) {
+      tagsMgrNewTagGroup.value = prevVal;
+    }
+  }
+
+  // Renderiza lista de grupos existentes
+  if (tagsMgrGroupsList) {
+    tagsMgrGroupsList.innerHTML = "";
+    if (projectTagGroups.length === 0) {
+      tagsMgrGroupsList.innerHTML = `<div class="tags-mgr-empty-state">Nenhum grupo criado ainda. Crie um grupo acima para organizar tags na barra lateral.</div>`;
+    } else {
+      for (const group of projectTagGroups) {
+        const row = document.createElement("div");
+        row.className = "tags-mgr-group-row";
+        row.style.setProperty("--group-color", getTagGroupHex(group.color));
+
+        const validCount = group.tags.filter((t) => availableProjectTags.includes(t)).length;
+
+        const nameContainer = document.createElement("div");
+        nameContainer.className = "tags-mgr-group-name";
+
+        if (editingGroupId === group.id) {
+          const gInput = document.createElement("input");
+          gInput.type = "text";
+          gInput.className = "tags-mgr-inline-input";
+          gInput.value = group.name;
+          const commitGroupRename = async () => {
+            const next = gInput.value.trim();
+            editingGroupId = null;
+            if (next && next !== group.name) {
+              group.name = next;
+              await persistTagGroups();
+            } else {
+              renderSubviewTags();
+            }
+          };
+          gInput.onkeydown = async (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              await commitGroupRename();
+            } else if (e.key === "Escape") {
+              editingGroupId = null;
+              renderSubviewTags();
+            }
+          };
+          gInput.onblur = async () => {
+            if (editingGroupId === group.id) {
+              await commitGroupRename();
+            }
+          };
+          nameContainer.appendChild(gInput);
+          setTimeout(() => {
+            gInput.focus();
+            gInput.select();
+          }, 0);
+        } else {
+          nameContainer.textContent = group.name;
+          nameContainer.ondblclick = () => {
+            editingGroupId = group.id;
+            renderSubviewTags();
+          };
+        }
+
+        const metaSpan = document.createElement("span");
+        metaSpan.className = "tags-mgr-group-meta";
+        metaSpan.textContent = `${validCount} ${validCount === 1 ? "tag" : "tags"}`;
+
+        // Mini seletor de cor para trocar cor do grupo
+        const colorSelect = document.createElement("select");
+        colorSelect.className = "app-select tags-mgr-group-select";
+        colorSelect.title = "Cor do grupo";
+        for (const c of TAG_GROUP_COLORS) {
+          const opt = document.createElement("option");
+          opt.value = c.id;
+          opt.textContent = c.label;
+          if (c.id === group.color) opt.selected = true;
+          colorSelect.appendChild(opt);
+        }
+        colorSelect.onchange = async () => {
+          group.color = colorSelect.value;
+          await persistTagGroups();
+        };
+
+        const actions = document.createElement("div");
+        actions.className = "tags-mgr-row-actions";
+
+        const renameBtn = document.createElement("button");
+        renameBtn.className = "tags-mgr-icon-btn";
+        renameBtn.title = "Renomear grupo";
+        renameBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
+        renameBtn.onclick = () => {
+          editingGroupId = group.id;
+          renderSubviewTags();
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "tags-mgr-icon-btn danger";
+        delBtn.title = "Excluir grupo (as tags serão mantidas)";
+        delBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+        delBtn.onclick = async () => {
+          const ok = await showConfirmDialog({
+            title: "Excluir Grupo",
+            message: `Deseja excluir o grupo "${group.name}"? As tags dentro dele não serão apagadas, apenas voltarão para a lista geral.`,
+            confirmText: "Excluir Grupo",
+            danger: true,
+          });
+          if (!ok) return;
+          projectTagGroups = projectTagGroups.filter((g) => g.id !== group.id);
+          collapsedTagGroupIds.delete(group.id);
+          await persistTagGroups();
+        };
+
+        actions.appendChild(renameBtn);
+        actions.appendChild(delBtn);
+
+        row.appendChild(nameContainer);
+        row.appendChild(metaSpan);
+        row.appendChild(colorSelect);
+        row.appendChild(actions);
+        tagsMgrGroupsList.appendChild(row);
+      }
+    }
+  }
+
+  // Renderiza lista completa de tags
+  if (!tagsMgrTagsList) return;
+  tagsMgrTagsList.innerHTML = "";
+
+  const ordered = getOrderedTags(availableProjectTags);
+  const qNorm = normalizeSearchText(tagsMgrSearchQuery);
+  const filtered = qNorm ? ordered.filter((t) => normalizeSearchText(t).includes(qNorm)) : ordered;
+
+  if (filtered.length === 0) {
+    tagsMgrTagsList.innerHTML = `<div class="tags-mgr-empty-state">${
+      availableProjectTags.length === 0
+        ? "Nenhuma tag cadastrada neste projeto ainda."
+        : `Nenhuma tag encontrada para "${escapeHtml(tagsMgrSearchQuery)}".`
+    }</div>`;
+    return;
+  }
+
+  for (const tag of filtered) {
+    const row = document.createElement("div");
+    row.className = "tags-mgr-tag-row";
+
+    const nameWrap = document.createElement("div");
+    nameWrap.className = "tags-mgr-tag-name-wrap";
+
+    const dot = document.createElement("span");
+    dot.className = `sidebar-tag-dot ${getTagColorClass(tag)}`;
+    nameWrap.appendChild(dot);
+
+    if (editingTagName === tag) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "tags-mgr-inline-input";
+      input.value = tag;
+      input.onkeydown = async (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          await handleRenameTag(tag, input.value);
+        } else if (e.key === "Escape") {
+          editingTagName = null;
+          renderSubviewTags();
+        }
+      };
+      input.onblur = async () => {
+        if (editingTagName === tag) {
+          await handleRenameTag(tag, input.value);
+        }
+      };
+      nameWrap.appendChild(input);
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 0);
+    } else {
+      const label = document.createElement("span");
+      label.className = "tags-mgr-tag-label";
+      label.textContent = `#${tag}`;
+      label.ondblclick = () => {
+        editingTagName = tag;
+        renderSubviewTags();
+      };
+      nameWrap.appendChild(label);
+    }
+
+    const count = allVideos.filter((v) => v.tags.includes(tag)).length;
+    const countSpan = document.createElement("span");
+    countSpan.className = "tags-mgr-video-count";
+    countSpan.textContent = `${count} ${count === 1 ? "vídeo" : "vídeos"}`;
+
+    // Dropdown de atribuição ao grupo
+    const groupSelect = document.createElement("select");
+    groupSelect.className = "app-select tags-mgr-group-select";
+    groupSelect.title = "Atribuir tag a um grupo";
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = "Sem grupo";
+    groupSelect.appendChild(noneOpt);
+    const assignedId = getTagAssignedGroupId(tag);
+    for (const g of projectTagGroups) {
+      const opt = document.createElement("option");
+      opt.value = g.id;
+      opt.textContent = g.name;
+      if (g.id === assignedId) opt.selected = true;
+      groupSelect.appendChild(opt);
+    }
+    groupSelect.onchange = async () => {
+      await assignTagToGroup(tag, groupSelect.value);
+    };
+
+    const actions = document.createElement("div");
+    actions.className = "tags-mgr-row-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "tags-mgr-icon-btn";
+    editBtn.title = "Renomear tag";
+    editBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>`;
+    editBtn.onclick = () => {
+      editingTagName = tag;
+      renderSubviewTags();
+    };
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "tags-mgr-icon-btn danger";
+    delBtn.title = "Excluir tag do projeto";
+    delBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+    delBtn.onclick = async () => {
+      await deleteProjectTagWithConfirm(tag);
+    };
+
+    actions.appendChild(editBtn);
+    actions.appendChild(delBtn);
+
+    row.appendChild(nameWrap);
+    row.appendChild(countSpan);
+    row.appendChild(groupSelect);
+    row.appendChild(actions);
+    tagsMgrTagsList.appendChild(row);
   }
 }
 
@@ -4195,7 +4797,7 @@ function closeTagsModal() {
 
 function renderModalTags() {
   modalTagsList.innerHTML = "";
-  for (const tag of availableProjectTags) {
+  for (const tag of getOrderedTags(availableProjectTags)) {
     const chip = document.createElement("div");
     const colorClass = getTagColorClass(tag);
     chip.className = `selectable-tag-pill ${colorClass} ${modalSelectedTags.has(tag) ? "selected" : ""}`;
@@ -4547,10 +5149,23 @@ async function checkForUpdates(manual: boolean = false) {
     if (!latestTag) return;
 
     if (compareSemver(latestTag, APP_VERSION) > 0) {
-      // Nova versão encontrada!
-      let exeAsset = data.assets?.find((a: any) => typeof a.name === "string" && (a.name.endsWith("-setup.exe") || a.name.endsWith(".exe")));
+      // Nova versão encontrada! Prioriza SEMPRE o instalador oficial Setup.exe (case-insensitive)
+      // para sobrescrever a instalação atual e atualizar os atalhos, evitando baixar o Portable.exe.
+      let exeAsset = data.assets?.find(
+        (a: any) => typeof a.name === "string" && a.name.toLowerCase().endsWith("-setup.exe")
+      );
       if (!exeAsset) {
-        exeAsset = data.assets?.find((a: any) => typeof a.name === "string" && a.name.endsWith(".msi"));
+        exeAsset = data.assets?.find(
+          (a: any) =>
+            typeof a.name === "string" &&
+            a.name.toLowerCase().includes("setup") &&
+            a.name.toLowerCase().endsWith(".exe")
+        );
+      }
+      if (!exeAsset) {
+        exeAsset = data.assets?.find(
+          (a: any) => typeof a.name === "string" && a.name.toLowerCase().endsWith(".msi")
+        );
       }
 
       updateDownloadUrl = exeAsset?.browser_download_url || null;
@@ -4663,6 +5278,51 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // Navegação do Sub-aplicativo
   subviewBtnBack?.addEventListener("click", closeWorkspaceSubview);
+  subviewBtnOpenManageTags?.addEventListener("click", () => openWorkspaceSubview("tags"));
+  tagsMgrBtnBackSettings?.addEventListener("click", () => openWorkspaceSubview("settings"));
+  menuActManageTags?.addEventListener("click", () => {
+    closeAllMenubarDropdowns();
+    openWorkspaceSubview("tags");
+  });
+  btnSidebarManageTags?.addEventListener("click", () => openWorkspaceSubview("tags"));
+
+  // Ordenação de Tags (Menu Exibir, Sidebar e Gerenciador)
+  menuActTagSortAdded?.addEventListener("click", () => {
+    closeAllMenubarDropdowns();
+    setTagSortMode("added");
+  });
+  menuActTagSortAlpha?.addEventListener("click", () => {
+    closeAllMenubarDropdowns();
+    setTagSortMode("alpha");
+  });
+  btnSidebarTagSort?.addEventListener("click", () => {
+    setTagSortMode(currentTagSortMode === "added" ? "alpha" : "added");
+  });
+  tagsMgrSortSelect?.addEventListener("change", () => {
+    if (!tagsMgrSortSelect) return;
+    setTagSortMode(tagsMgrSortSelect.value as TagSortMode);
+  });
+
+  // Gerenciador de Tags & Grupos
+  tagsMgrBtnCreateGroup?.addEventListener("click", handleCreateTagGroup);
+  tagsMgrNewGroupName?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleCreateTagGroup();
+    }
+  });
+  tagsMgrBtnCreateTag?.addEventListener("click", handleCreateTagFromManager);
+  tagsMgrNewTagInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      handleCreateTagFromManager();
+    }
+  });
+  tagsMgrSearchInput?.addEventListener("input", () => {
+    tagsMgrSearchQuery = tagsMgrSearchInput.value.trim();
+    renderSubviewTags();
+  });
+  updateTagSortUI();
 
   // Fontes do Sub-aplicativo
   subviewBtnAddFolder?.addEventListener("click", handleAddFolderToProject);
@@ -4835,7 +5495,7 @@ window.addEventListener("DOMContentLoaded", () => {
   menubarBtnAbout?.addEventListener("click", () => {
     closeAllMenubarDropdowns();
     showAlertDialog(
-      "LMS Video Explorer • v0.2.0\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
+      "LMS Video Explorer • v0.2.1\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
       "Sobre o LMS Video Explorer"
     );
   });
