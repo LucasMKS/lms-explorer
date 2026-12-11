@@ -633,7 +633,7 @@ const sidebarTagSearchClear = document.getElementById("sidebar-tag-search-clear"
 let sidebarTagSearchQuery = "";
 
 // Elementos de Atualização do Aplicativo (In-App Updater)
-const APP_VERSION = "0.2.1";
+const APP_VERSION = "0.2.2";
 let updateDownloadUrl: string | null = null;
 let updateReleaseHtmlUrl: string | null = null;
 const updateModal = document.getElementById("update-modal") as HTMLDivElement | null;
@@ -2025,6 +2025,7 @@ function createVideoCard(video: VideoItem, currentFiltered: VideoItem[]): HTMLEl
     img.className = "card-media-img";
     img.src = convertFileSrc(video.thumbnail);
     img.loading = "lazy";
+    img.draggable = false;
     img.alt = video.name;
     mediaWrapper.appendChild(img);
   } else {
@@ -2169,8 +2170,17 @@ function createVideoCard(video: VideoItem, currentFiltered: VideoItem[]): HTMLEl
   body.appendChild(propRow);
   card.appendChild(body);
 
-  // Duplo clique: Reproduzir
-  card.ondblclick = () => {
+  // Duplo clique: Reproduzir (ignora botões/tags/checkboxes internos)
+  card.ondblclick = (e) => {
+    const t = e.target as HTMLElement;
+    if (
+      t.closest(".card-inline-rename-input") ||
+      t.closest("button") ||
+      t.closest(".card-select-checkbox") ||
+      t.closest(".card-tag-pill")
+    ) {
+      return;
+    }
     playVideo(video.path);
   };
 
@@ -2380,7 +2390,16 @@ function createVideoTable(videos: VideoItem[], currentFiltered: VideoItem[]): HT
     tr.appendChild(tdStar);
 
     // Row Interactions
-    tr.ondblclick = () => {
+    tr.ondblclick = (e) => {
+      const t = e.target as HTMLElement;
+      if (
+        t.closest(".card-inline-rename-input") ||
+        t.closest("button") ||
+        t.closest("input") ||
+        t.closest(".card-tag-pill")
+      ) {
+        return;
+      }
       playVideo(video.path);
     };
 
@@ -2619,14 +2638,27 @@ function updatePlayBadgesInDom(video: VideoItem) {
   });
 }
 
+// Controle robusto de duplo clique e deduplicação de reprodução
+let lastCardClickId: string | null = null;
+let lastCardClickTime = 0;
+let lastPlayTriggerPath: string | null = null;
+let lastPlayTriggerTime = 0;
+
 // Reproduzir Vídeo
 async function playVideo(videoPath: string) {
+  const now = Date.now();
+  if (lastPlayTriggerPath === videoPath && now - lastPlayTriggerTime < 350) {
+    return;
+  }
+  lastPlayTriggerPath = videoPath;
+  lastPlayTriggerTime = now;
+
   try {
     invoke("open_in_player", {
       videoPath,
       preferredPlayer,
       singleInstance: playerSingleInstance,
-    });
+    }).catch((err) => console.error("Erro ao abrir vídeo no player:", err));
     if (currentProjectId) {
       invoke<VideoPlayInfo>("record_video_play", { projectId: currentProjectId, videoPath })
         .then((info) => {
@@ -2669,41 +2701,51 @@ async function toggleFavorite(video: VideoItem) {
 // ============================================================
 function updateSelectionVisuals() {
   updateBatchActionBar();
-  const cards = videoGrid.querySelectorAll<HTMLElement>(".notion-card");
-  cards.forEach((card) => {
-    const id = card.dataset.id;
-    if (!id) return;
-    const isSelected = selectedVideoIds.has(id);
-    card.classList.toggle("selected-in-batch", isSelected);
-    const check = card.querySelector<HTMLElement>(".card-select-checkbox");
-    if (check) {
-      check.classList.toggle("checked", isSelected);
+
+  // Remove destaque apenas dos elementos que estavam selecionados e não estão mais (O(selected) em vez de O(N))
+  const prevSelected = videoGrid.querySelectorAll<HTMLElement>(".selected-in-batch");
+  prevSelected.forEach((el) => {
+    const id = el.dataset.id;
+    if (!id || !selectedVideoIds.has(id)) {
+      el.classList.remove("selected-in-batch");
+      const check = el.querySelector<HTMLElement>(".card-select-checkbox");
+      if (check) check.classList.remove("checked");
+      const checkInput = el.querySelector<HTMLInputElement>(".table-row-checkbox");
+      if (checkInput) checkInput.checked = false;
     }
   });
 
-  const rows = videoGrid.querySelectorAll<HTMLElement>(".notion-table-row");
-  rows.forEach((row) => {
-    const id = row.dataset.id;
-    if (!id) return;
-    const isSelected = selectedVideoIds.has(id);
-    row.classList.toggle("selected-in-batch", isSelected);
-    const checkInput = row.querySelector<HTMLInputElement>(".table-row-checkbox");
-    if (checkInput) {
-      checkInput.checked = isSelected;
-    }
+  // Aplica destaque apenas nos elementos selecionados
+  selectedVideoIds.forEach((id) => {
+    const els = videoGrid.querySelectorAll<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+    els.forEach((el) => {
+      el.classList.add("selected-in-batch");
+      const check = el.querySelector<HTMLElement>(".card-select-checkbox");
+      if (check) check.classList.add("checked");
+      const checkInput = el.querySelector<HTMLInputElement>(".table-row-checkbox");
+      if (checkInput) checkInput.checked = true;
+    });
   });
 }
 
 function handleCardClick(e: MouseEvent, video: VideoItem, currentList: VideoItem[]) {
-  // Ignora se estiver renomeando inline ou interagindo com botão interno
-  if ((e.target as HTMLElement).closest(".card-inline-rename-input") || (e.target as HTMLElement).closest("button")) {
+  // Ignora se estiver renomeando inline ou interagindo com botão/tag/checkbox interno
+  const target = e.target as HTMLElement;
+  if (
+    target.closest(".card-inline-rename-input") ||
+    target.closest("button") ||
+    target.closest(".card-select-checkbox") ||
+    target.closest(".card-tag-pill")
+  ) {
     return;
   }
 
   if (e.ctrlKey || e.metaKey) {
+    lastCardClickId = null;
     toggleSelectVideo(video.id);
     lastSelectedVideoId = video.id;
   } else if (e.shiftKey && lastSelectedVideoId) {
+    lastCardClickId = null;
     const lastIdx = currentList.findIndex((v) => v.id === lastSelectedVideoId);
     const currIdx = currentList.findIndex((v) => v.id === video.id);
     if (lastIdx !== -1 && currIdx !== -1) {
@@ -2718,7 +2760,17 @@ function handleCardClick(e: MouseEvent, video: VideoItem, currentList: VideoItem
       selectSingleVideo(video.id);
     }
   } else {
+    const now = Date.now();
+    const isDoubleClick = lastCardClickId === video.id && now - lastCardClickTime <= 450;
     selectSingleVideo(video.id);
+    if (isDoubleClick) {
+      lastCardClickId = null;
+      lastCardClickTime = 0;
+      playVideo(video.path);
+    } else {
+      lastCardClickId = video.id;
+      lastCardClickTime = now;
+    }
   }
 }
 
@@ -3925,6 +3977,69 @@ function scrollVideoIntoCenterView(cardEl: HTMLElement, smooth = true) {
   }, 350);
 }
 
+function pickWeightedRandomVideo(unplayed: VideoItem[], weightPercent: number): VideoItem {
+  if (unplayed.length <= 1) return unplayed[0];
+
+  let minPlays = Infinity;
+  let maxPlays = -Infinity;
+  for (const v of unplayed) {
+    const p = v.play_count || 0;
+    if (p < minPlays) minPlays = p;
+    if (p > maxPlays) maxPlays = p;
+  }
+
+  // Se todos os vídeos têm o mesmo número de reproduções, sorteio uniforme
+  if (minPlays === maxPlays) {
+    return unplayed[Math.floor(Math.random() * unplayed.length)];
+  }
+
+  const pct = Math.max(0, Math.min(100, weightPercent));
+
+  // 0% (100% Menos Vistos): estritamente entre os vídeos com a MENOR contagem (ex: 0 views primeiro)
+  if (pct === 0) {
+    const lowest = unplayed.filter((v) => (v.play_count || 0) === minPlays);
+    return lowest[Math.floor(Math.random() * lowest.length)];
+  }
+
+  // 100% (100% Mais Vistos): estritamente entre os vídeos com a MAIOR contagem
+  if (pct === 100) {
+    const highest = unplayed.filter((v) => (v.play_count || 0) === maxPlays);
+    return highest[Math.floor(Math.random() * highest.length)];
+  }
+
+  // 50% (Equilibrado): probabilidade igual para todos
+  if (pct === 50) {
+    return unplayed[Math.floor(Math.random() * unplayed.length)];
+  }
+
+  // Ponderação progressiva contínua com escala logarítmica:
+  // separa nitidamente 0 views de 1 view, 2 views, etc., mesmo se houver vídeos com muitas views.
+  const p = pct / 100;
+  const logRange = Math.log1p(maxPlays - minPlays);
+  const favorMore = p > 0.5;
+  const strength = Math.abs(p - 0.5) / 0.5;
+  const k = (strength / (1 - strength)) * 3.2;
+
+  const weights: number[] = new Array(unplayed.length);
+  let totalWeight = 0;
+
+  for (let i = 0; i < unplayed.length; i++) {
+    const plays = unplayed[i].play_count || 0;
+    const norm = Math.log1p(plays - minPlays) / logRange; // 0 = minPlays, 1 = maxPlays
+    const dist = favorMore ? 1 - norm : norm;
+    const w = Math.exp(-k * dist);
+    weights[i] = w;
+    totalWeight += w;
+  }
+
+  let r = Math.random() * totalWeight;
+  for (let i = 0; i < unplayed.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return unplayed[i];
+  }
+  return unplayed[unplayed.length - 1];
+}
+
 function executeRandomPlay() {
   if (allVideos.length === 0) {
     showAlertDialog("Adicione vídeos ao seu projeto antes de sortear!", "Sorteio Aleatório");
@@ -3954,28 +4069,7 @@ function executeRandomPlay() {
   let pickedVideo: VideoItem;
 
   if (randomWeightEnabled && unplayed.length > 1) {
-    // Ordena unplayed por contagem de reproduções decrescente (mais vistos primeiro)
-    const sorted = [...unplayed].sort((a, b) => (b.play_count || 0) - (a.play_count || 0));
-    const maxPlays = sorted[0].play_count || 0;
-    const minPlays = sorted[sorted.length - 1].play_count || 0;
-
-    if (maxPlays === minPlays) {
-      const randomIndex = Math.floor(Math.random() * unplayed.length);
-      pickedVideo = unplayed[randomIndex];
-    } else {
-      const mid = Math.ceil(sorted.length / 2);
-      const moreViewed = sorted.slice(0, mid);
-      const lessViewed = sorted.slice(mid);
-
-      const roll = Math.random() * 100;
-      if (roll < randomWeightPercent) {
-        const pool = moreViewed.length > 0 ? moreViewed : lessViewed;
-        pickedVideo = pool[Math.floor(Math.random() * pool.length)];
-      } else {
-        const pool = lessViewed.length > 0 ? lessViewed : moreViewed;
-        pickedVideo = pool[Math.floor(Math.random() * pool.length)];
-      }
-    }
+    pickedVideo = pickWeightedRandomVideo(unplayed, randomWeightPercent);
   } else {
     const randomIndex = Math.floor(Math.random() * unplayed.length);
     pickedVideo = unplayed[randomIndex];
@@ -5495,7 +5589,7 @@ window.addEventListener("DOMContentLoaded", () => {
   menubarBtnAbout?.addEventListener("click", () => {
     closeAllMenubarDropdowns();
     showAlertDialog(
-      "LMS Video Explorer • v0.2.1\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
+      "LMS Video Explorer • v0.2.2\n\nOrganizador de vídeos profissional de alta performance.\nConstruído com Tauri v2, Rust e FFmpeg.\nInterface inspirada no Obsidian Dark Luxe com aceleração nativa e zero travamentos.",
       "Sobre o LMS Video Explorer"
     );
   });
